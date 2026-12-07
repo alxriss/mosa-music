@@ -392,12 +392,18 @@ function cleanSpotifyText(str) {
 }
 
 function extractSpotifyResource(raw) {
-  const text = String(raw || "").trim();
+  let text = String(raw || "").trim();
   if (!text) return null;
 
-  const uriMatch = text.match(/^spotify:(playlist|album|track):([A-Za-z0-9]{10,40})$/i);
+  const uriMatch = text.match(/spotify:(?:user:[^:\s]+:)?(playlist|album|track|artist):([A-Za-z0-9]{10,40})/i);
   if (uriMatch) {
     return { type: uriMatch[1].toLowerCase(), id: uriMatch[2] };
+  }
+
+  // Extract URL even if pasted from Spotify mobile Share text ("Check out... https://open.spotify.com/...")
+  const embeddedUrl = text.match(/https?:\/\/[^\s"'<>]+/i);
+  if (embeddedUrl) {
+    text = embeddedUrl[0].replace(/[),.!?]+$/, "");
   }
 
   let parsed;
@@ -411,7 +417,7 @@ function extractSpotifyResource(raw) {
   if (!ALLOWED_SPOTIFY_HOSTS.has(host)) return null;
 
   const pathMatch = parsed.pathname.match(
-    /^\/(?:intl-[a-z0-9-]+\/)?(?:embed\/)?(playlist|album|track)\/([A-Za-z0-9]{10,40})(?:\/|$)/i
+    /^\/(?:intl-[a-z0-9-]+\/)?(?:embed\/)?(?:user\/[^/]+\/)?(playlist|album|track|artist)\/([A-Za-z0-9]{10,40})(?:\/|$)/i
   );
   if (pathMatch) {
     return { type: pathMatch[1].toLowerCase(), id: pathMatch[2] };
@@ -455,7 +461,7 @@ async function resolveSpotifyShortUrl(shortUrl) {
 
     const html = await resp.text();
     const linkMatch = html.match(
-      /https:\/\/open\.spotify\.com\/(?:intl-[a-z0-9-]+\/)?(playlist|album|track)\/([A-Za-z0-9]{10,40})/i
+      /https:\/\/open\.spotify\.com\/(?:intl-[a-z0-9-]+\/)?(?:user\/[^/"']+\/)?(playlist|album|track|artist)\/([A-Za-z0-9]{10,40})/i
     );
     if (linkMatch) {
       return { type: linkMatch[1].toLowerCase(), id: linkMatch[2] };
