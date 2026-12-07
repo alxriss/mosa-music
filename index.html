@@ -1,0 +1,837 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
+  <title>Mosa Music</title>
+  <meta name="description" content="Mosa Music — Ambient music player with live synced lyrics, Song Gacha, and your personal library.">
+  <meta name="theme-color" content="#000000">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Mosa Music">
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.json">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=7">
+</head>
+<body>
+  <a href="#app-main" class="skip-link visually-hidden">Skip to content</a>
+
+  <!-- ======================================================================
+       LIVE 4x4 AMBIENT LIQUID MESH BACKDROP (ported from Mochy ambient.agsl)
+       ====================================================================== -->
+  <div class="ambient-backdrop" aria-hidden="true">
+    <canvas id="ambient-backdrop-canvas" class="ambient-canvas"></canvas>
+    <div class="ambient-scrim"></div>
+  </div>
+
+  <!-- Hidden file picker for local phone/PC audio files -->
+  <input type="file" id="audio-file-input" class="visually-hidden" accept="audio/*" multiple>
+
+  <!-- ======================================================================
+       DESKTOP CORNER NAV (fixed logo + rail collapse toggle) & FLOATING GLASS RAIL
+       ====================================================================== -->
+  <div class="corner-nav" aria-label="Mosa Music quick navigation">
+    <button type="button" class="corner-logo-btn" id="corner-logo-btn" aria-label="Mosa Music Home" title="Mosa Music">
+      <svg class="mosa-mark-svg" width="26" height="26" viewBox="0 0 136 136" fill="none" aria-hidden="true">
+        <path d="M107.5 54.5C120.5 62 120.5 80.5 107.5 88L51.5 120.3C38.5 127.8 22.2 118.4 22.2 103.5V39C22.2 24.1 38.5 14.7 51.5 22.2L107.5 54.5Z" stroke="currentColor" stroke-width="12.5" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M45 83.5V56.5L59.5 73.5L74 56.5V83.5" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="92" cy="71.2" r="5.5" fill="#ff5c8a"/>
+      </svg>
+    </button>
+    <button type="button" class="corner-toggle-btn" id="rail-toggle-btn" aria-label="Toggle sidebar rail" aria-expanded="true" title="Toggle sidebar">
+      <svg id="rail-icon-open" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="4" width="18" height="16" rx="3.5"/>
+        <path d="M9 4v16"/>
+      </svg>
+      <svg id="rail-icon-closed" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+        <rect x="3" y="4" width="18" height="16" rx="3.5"/>
+        <path d="M9 4v16M13.5 12h4M15.5 10l2 2-2 2"/>
+      </svg>
+    </button>
+  </div>
+
+  <aside class="glass-rail" id="glass-rail" aria-label="Primary sidebar navigation">
+    <nav class="rail-nav" aria-label="Desktop sections">
+      <button type="button" class="rail-btn is-active" data-tab="home" aria-label="Home" title="Home">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 10.5L12 3l9 7.5V20a1.5 1.5 0 0 1-1.5 1.5H15v-6.5h-6v6.5H4.5A1.5 1.5 0 0 1 3 20v-9.5Z"/>
+        </svg>
+      </button>
+      <button type="button" class="rail-btn" data-tab="library" aria-label="Library" title="Library">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 5v14M9 5v14M14 5l6 14"/>
+        </svg>
+      </button>
+      <button type="button" class="rail-btn" data-tab="local" aria-label="Local & PC Music" title="Local & PC Music">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 7a2 2 0 0 1 2-2h4.6l2 2.4H19a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/>
+        </svg>
+      </button>
+      <button type="button" class="rail-btn" data-tab="search" aria-label="Search" title="Search">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="7"/>
+          <path d="M16.5 16.5L21 21"/>
+        </svg>
+      </button>
+    </nav>
+
+    <div class="rail-divider" aria-hidden="true"></div>
+
+    <div class="rail-playlists" id="rail-playlists" aria-label="Quick playlists">
+      <button type="button" class="rail-circle-btn is-liked-circle" id="rail-liked-btn" aria-label="Liked songs" title="Liked songs">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
+        </svg>
+      </button>
+      <button type="button" class="rail-circle-btn" id="rail-new-playlist-btn" aria-label="New playlist" title="New playlist">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+          <path d="M12 5v14M5 12h14"/>
+        </svg>
+      </button>
+      <div class="rail-custom-playlists" id="rail-custom-playlists"></div>
+    </div>
+
+    <div class="rail-divider" aria-hidden="true"></div>
+
+    <div class="rail-footer">
+      <button type="button" class="rail-btn" id="rail-settings-btn" aria-label="Settings" title="Settings & Install App">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3.2"/>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>
+        </svg>
+      </button>
+      <button type="button" class="rail-profile-btn" id="rail-profile-btn" aria-label="Profile & Mosa settings" title="Profile">
+        <span class="rail-profile-avatar" id="rail-profile-initial">M</span>
+      </button>
+    </div>
+  </aside>
+
+  <!-- ======================================================================
+       DESKTOP FLOATING CENTER PLAYER PILL (pill.rs)
+       ====================================================================== -->
+  <header class="desktop-pill-wrap" id="desktop-pill-wrap">
+    <div class="player-pill" id="desktop-player-pill" role="region" aria-label="Now playing controls">
+      <button type="button" class="pill-chip" id="pill-open-full-btn" aria-label="Open full-screen player">
+        <span class="pill-art-wrap" id="pill-art-wrap">
+          <img id="pill-artwork" class="pill-artwork" src="assets/icon-192.png" alt="" width="30" height="30">
+        </span>
+        <span class="pill-meta">
+          <span class="pill-title" id="pill-title">Nocturne in Sand</span>
+          <span class="pill-artist" id="pill-artist">Mosa Ensemble</span>
+        </span>
+      </button>
+
+      <div class="pill-transport">
+        <button type="button" class="pill-icon-btn" id="pill-prev-btn" aria-label="Previous track" title="Previous">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M6 6h2.2v12H6V6zm3.5 6 9.5 6V6l-9.5 6z"/>
+          </svg>
+        </button>
+        <button type="button" class="pill-play-btn" id="pill-play-btn" aria-label="Play or pause" title="Play / Pause">
+          <svg id="pill-play-icon" width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M7.5 4.8a1 1 0 0 1 1.52-.85l11.2 7.2a1 1 0 0 1 0 1.7l-11.2 7.2a1 1 0 0 1-1.52-.85V4.8z"/>
+          </svg>
+          <svg id="pill-pause-icon" width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden>
+            <rect x="6" y="4.5" width="4.4" height="15" rx="1.4"/>
+            <rect x="13.6" y="4.5" width="4.4" height="15" rx="1.4"/>
+          </svg>
+        </button>
+        <button type="button" class="pill-icon-btn" id="pill-next-btn" aria-label="Next track" title="Next">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M15.8 6H18v12h-2.2V6zM5 18l9.5-6L5 6v12z"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="pill-modes">
+        <button type="button" class="pill-icon-btn" id="pill-shuffle-btn" aria-label="Shuffle" aria-pressed="false" title="Shuffle">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>
+          </svg>
+        </button>
+        <button type="button" class="pill-icon-btn" id="pill-repeat-btn" aria-label="Repeat" aria-pressed="false" title="Repeat">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>
+          </svg>
+          <span class="pill-repeat-one" id="pill-repeat-one" hidden>1</span>
+        </button>
+        <button type="button" class="pill-icon-btn" id="pill-queue-btn" aria-label="Toggle queue pane" aria-pressed="false" title="Up Next Queue">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h10"/>
+          </svg>
+        </button>
+        <button type="button" class="pill-icon-btn" id="pill-lyrics-btn" aria-label="Toggle lyrics pane" aria-pressed="false" title="Synced Lyrics">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 6h11M4 11h16M4 16h9M17 15v5a2 2 0 1 1-2-2h2z"/>
+          </svg>
+        </button>
+        <div class="pill-vol-anchor">
+          <button type="button" class="pill-icon-btn" id="pill-vol-btn" aria-label="Volume" title="Volume">
+            <svg id="pill-vol-on" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a9 9 0 0 1 0 14"/>
+            </svg>
+            <svg id="pill-vol-off" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+              <path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M22 9l-6 6M16 9l6 6"/>
+            </svg>
+          </button>
+          <div class="pill-vol-popover" id="pill-vol-popover" hidden>
+            <label for="desktop-vol-slider" class="visually-hidden">Volume</label>
+            <input type="range" id="desktop-vol-slider" class="mochy-slider" min="0" max="100" value="80">
+          </div>
+        </div>
+      </div>
+
+      <!-- Thin 2px progress scrubber embedded along the pill's bottom rim -->
+      <div class="pill-seek-hit" id="pill-seek-hit" role="slider" tabindex="0" aria-label="Playback progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div class="pill-seek-rail">
+          <div class="pill-seek-fill" id="pill-seek-fill"></div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ======================================================================
+       MAIN APP SCROLL CANVAS (4 CORE TABS + MOBILE SETTINGS TAB)
+       ====================================================================== -->
+  <main class="app-main" id="app-main">
+    <!-- ==================== TAB 1: HOME ==================== -->
+    <section class="app-page is-active" id="page-home" data-page="home" aria-label="Home">
+      <!-- Full-bleed Mochy Hero Carousel (Greeting + Song Gacha + Highlights) -->
+      <div class="hero-stage" id="home-hero">
+        <div class="hero-track" id="hero-track">
+          <!-- Slide 0: Personalized Greeting Card -->
+          <article class="hero-card is-greeting is-active" data-hero-index="0">
+            <div class="hero-card-art">
+              <img id="hero-greet-art" src="assets/icon-512.png" alt="">
+            </div>
+            <div class="hero-card-copy">
+              <div class="hero-eyebrow-row">
+                <span class="hero-badge">Mosa Music</span>
+                <button type="button" class="hero-install-chip" id="hero-install-btn" hidden>Install App</button>
+              </div>
+              <h1 class="hero-heading" id="hero-greeting-title">Good evening, Mosa</h1>
+              <p class="hero-subcopy" id="hero-greeting-sub">Ambient music player with synced lyrics, Song Gacha, and your personal library.</p>
+              <div class="hero-btn-row">
+                <button type="button" class="btn-solid-white" id="hero-play-btn">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.5 4.8a1 1 0 0 1 1.52-.85l11.2 7.2a1 1 0 0 1 0 1.7l-11.2 7.2a1 1 0 0 1-1.52-.85V4.8z"/></svg>
+                  <span id="hero-play-label">Play Featured</span>
+                </button>
+                <button type="button" class="btn-glass-pill" id="hero-gacha-jump-btn">Song Gacha</button>
+              </div>
+            </div>
+          </article>
+
+          <!-- Slide 1: Mochy Signature Song Gacha Spin Card -->
+          <article class="hero-card is-gacha" data-hero-index="1">
+            <div class="gacha-reel-box" id="gacha-reel-box">
+              <div class="gacha-reel-glow" aria-hidden="true"></div>
+              <img id="gacha-reel-img" class="gacha-reel-img" src="assets/icon-512.png" alt="Song Gacha cover">
+              <span class="gacha-spark" aria-hidden="true">✦</span>
+            </div>
+            <div class="hero-card-copy">
+              <div class="hero-eyebrow-row">
+                <span class="hero-badge is-accent">Song Gacha · Random Spin</span>
+              </div>
+              <h2 class="hero-heading" id="gacha-title">Feeling lucky?</h2>
+              <p class="hero-subcopy" id="gacha-subtitle">Spin the reel and let Mosa Music pick your next track.</p>
+              <div class="hero-btn-row">
+                <button type="button" class="btn-accent-pill" id="gacha-roll-btn">Roll Gacha</button>
+                <button type="button" class="btn-glass-pill" id="gacha-play-winner-btn" hidden>Play Winner</button>
+              </div>
+            </div>
+          </article>
+
+          <!-- Slide 2: PC Music & Offline Folder Spotlight -->
+          <article class="hero-card is-spotlight" data-hero-index="2">
+            <div class="hero-card-art">
+              <img id="hero-spotlight-art" src="assets/icon-512.png" alt="">
+            </div>
+            <div class="hero-card-copy">
+              <div class="hero-eyebrow-row">
+                <span class="hero-badge">Local Library</span>
+              </div>
+              <h2 class="hero-heading" id="hero-spotlight-title">Your Music, Anywhere</h2>
+              <p class="hero-subcopy" id="hero-spotlight-sub">Drop MP3/M4A songs into your PC music/ folder or pick audio directly from your phone.</p>
+              <div class="hero-btn-row">
+                <button type="button" class="btn-solid-white" id="hero-open-local-btn">Open Local Music</button>
+                <button type="button" class="btn-glass-pill" id="hero-open-search-btn">Search Catalog</button>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <div class="hero-controls">
+          <div class="hero-dots" id="hero-dots" role="tablist" aria-label="Featured slides">
+            <button type="button" class="hero-dot is-active" data-hero-dot="0" aria-label="Greeting slide"></button>
+            <button type="button" class="hero-dot" data-hero-dot="1" aria-label="Song Gacha slide"></button>
+            <button type="button" class="hero-dot" data-hero-dot="2" aria-label="Local library slide"></button>
+          </div>
+          <div class="hero-arrows">
+            <button type="button" class="hero-arrow-btn" id="hero-prev-btn" aria-label="Previous slide">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+            </button>
+            <button type="button" class="hero-arrow-btn" id="hero-next-btn" aria-label="Next slide">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Home Shelves Container -->
+      <div class="home-shelves">
+        <!-- Shelf 1: Quick Picks (Compact 2-column song grid) -->
+        <section class="shelf-block" aria-labelledby="shelf-quick-heading">
+          <div class="shelf-head">
+            <div>
+              <p class="shelf-kicker">START RADIO FROM A SONG</p>
+              <h2 class="shelf-title" id="shelf-quick-heading">Quick picks</h2>
+            </div>
+            <button type="button" class="shelf-more-btn" id="quick-play-all-btn">Play all</button>
+          </div>
+          <div class="quick-picks-grid" id="quick-picks-grid"></div>
+        </section>
+
+        <!-- Shelf 2: After Hours & Global Pop -->
+        <section class="shelf-block" aria-labelledby="shelf-global-heading">
+          <div class="shelf-head">
+            <div>
+              <p class="shelf-kicker">FEATURED PICKS</p>
+              <h2 class="shelf-title" id="shelf-global-heading">After Hours &amp; Global</h2>
+            </div>
+            <button type="button" class="shelf-more-btn" data-explore-query="The Weeknd Laufey Billie Eilish official audio">More</button>
+          </div>
+          <div class="card-shelf" id="shelf-global"></div>
+        </section>
+
+        <!-- Shelf 3: Indo Indie & Pop -->
+        <section class="shelf-block" aria-labelledby="shelf-indo-heading">
+          <div class="shelf-head">
+            <div>
+              <p class="shelf-kicker">INDONESIAN FAVORITES</p>
+              <h2 class="shelf-title" id="shelf-indo-heading">Indo Indie &amp; Pop</h2>
+            </div>
+            <button type="button" class="shelf-more-btn" data-explore-query="Tulus Bernadya Hindia official lyric video">More</button>
+          </div>
+          <div class="card-shelf" id="shelf-indo"></div>
+        </section>
+
+        <!-- Shelf 4: Your PC Music Folder (dynamic!) -->
+        <section class="shelf-block" id="home-pc-shelf-wrap" aria-labelledby="shelf-pc-heading" hidden>
+          <div class="shelf-head">
+            <div>
+              <p class="shelf-kicker">FROM YOUR PC</p>
+              <h2 class="shelf-title" id="shelf-pc-heading">Local Music</h2>
+            </div>
+            <button type="button" class="shelf-more-btn" data-jump-tab="local">Open Local</button>
+          </div>
+          <div class="card-shelf" id="shelf-pc"></div>
+        </section>
+
+        <!-- Shelf 5: Late Night & Acoustic -->
+        <section class="shelf-block" aria-labelledby="shelf-chill-heading">
+          <div class="shelf-head">
+            <div>
+              <p class="shelf-kicker">MIDNIGHT SESSIONS</p>
+              <h2 class="shelf-title" id="shelf-chill-heading">Late Night &amp; Acoustic</h2>
+            </div>
+            <button type="button" class="shelf-more-btn" data-explore-query="Nadin Amizah Frank Ocean official audio">More</button>
+          </div>
+          <div class="card-shelf" id="shelf-chill"></div>
+        </section>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: SEARCH ==================== -->
+    <section class="app-page" id="page-search" data-page="search" aria-label="Search" hidden>
+      <div class="page-head-stack">
+        <h1 class="page-big-title">Search</h1>
+
+        <form class="mochy-search-form" id="search-form" novalidate>
+          <label for="search-input" class="visually-hidden">Search songs, artists, or local files</label>
+          <div class="mochy-search-box">
+            <svg class="search-lead-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7"/><path d="M16.5 16.5L21 21"/>
+            </svg>
+            <input type="search" id="search-input" class="mochy-search-input" placeholder="Songs, artists, moods..." autocomplete="off">
+            <button type="button" id="search-clear-btn" class="search-clear-btn" aria-label="Clear search" hidden>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+            </button>
+          </div>
+        </form>
+
+        <!-- Clean Mochy Search Filter Chips -->
+        <div class="chip-row" id="search-filter-chips" role="radiogroup" aria-label="Search filter">
+          <button type="button" class="mochy-chip is-active" data-search-filter="all" aria-checked="true" role="radio">All</button>
+          <button type="button" class="mochy-chip" data-search-filter="songs" aria-checked="false" role="radio">Songs</button>
+          <button type="button" class="mochy-chip" data-search-filter="local" aria-checked="false" role="radio">Local</button>
+        </div>
+
+        <p class="search-status-line" id="search-status-line">Browse moods or type any song or artist to play.</p>
+      </div>
+
+      <!-- Browse Mood Cards (shown when query is empty) -->
+      <div class="mood-browse-wrap" id="mood-browse-wrap">
+        <h2 class="sub-section-title">Moods &amp; genres</h2>
+        <div class="mood-grid" id="mood-grid"></div>
+      </div>
+
+      <!-- Search Results -->
+      <div class="search-results-wrap" id="search-results-wrap" hidden>
+        <div class="results-header-row">
+          <h2 class="sub-section-title" id="search-results-heading">Results</h2>
+          <button type="button" class="shelf-more-btn" id="search-back-moods-btn" hidden>All moods</button>
+        </div>
+        <ul class="song-rows-list" id="search-results-list" aria-label="Search results"></ul>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: LIBRARY ==================== -->
+    <section class="app-page" id="page-library" data-page="library" aria-label="Library" hidden>
+      <div class="page-head-row">
+        <h1 class="page-big-title">Library</h1>
+        <button type="button" class="btn-surface-pill" id="lib-new-playlist-btn">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <span>New playlist</span>
+        </button>
+      </div>
+
+      <div class="chip-row" id="library-filter-chips" role="tablist" aria-label="Library filter">
+        <button type="button" class="mochy-chip is-active" data-lib-filter="all" role="tab" aria-selected="true">All</button>
+        <button type="button" class="mochy-chip" data-lib-filter="playlists" role="tab" aria-selected="false">Playlists</button>
+        <button type="button" class="mochy-chip" data-lib-filter="liked" role="tab" aria-selected="false">Liked</button>
+        <button type="button" class="mochy-chip" data-lib-filter="history" role="tab" aria-selected="false">History</button>
+      </div>
+
+      <!-- Playlists Grid -->
+      <div class="library-section" id="lib-playlists-section">
+        <div class="playlist-grid" id="library-playlist-grid"></div>
+      </div>
+
+      <!-- Active Playlist / Liked / History Songs List -->
+      <div class="library-section" id="lib-songs-section">
+        <div class="results-header-row">
+          <h2 class="sub-section-title" id="lib-songs-heading">Liked Songs</h2>
+          <div class="inline-actions">
+            <button type="button" class="shelf-more-btn" id="lib-play-all-btn">Play all</button>
+            <button type="button" class="shelf-more-btn" id="lib-back-all-btn" hidden>Back</button>
+          </div>
+        </div>
+        <ul class="song-rows-list" id="library-songs-list" aria-label="Library tracks"></ul>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: LOCAL / PC MUSIC ==================== -->
+    <section class="app-page" id="page-local" data-page="local" aria-label="Local and PC Music" hidden>
+      <div class="page-head-row">
+        <div>
+          <h1 class="page-big-title">Local</h1>
+          <p class="page-sub-caption">Your PC <code class="inline-code">music/</code> folder &amp; local phone audio files.</p>
+        </div>
+        <div class="local-plus-anchor">
+          <button type="button" class="btn-circle-surface" id="local-plus-btn" aria-label="Add or scan local music" aria-expanded="false">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+          <div class="mochy-popup-menu" id="local-action-menu" hidden>
+            <button type="button" class="popup-menu-item" id="local-act-upload">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>
+              <span>Pick audio from Phone / PC</span>
+            </button>
+            <button type="button" class="popup-menu-item" id="local-act-rescan">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
+              <span>Refresh PC music/ folder</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="local-toolbar-row">
+        <div class="chip-row" id="local-filter-chips" role="tablist" aria-label="Local filter">
+          <button type="button" class="mochy-chip is-active" data-local-filter="all" role="tab" aria-selected="true">All songs</button>
+          <button type="button" class="mochy-chip" data-local-filter="pc" role="tab" aria-selected="false">PC Folder</button>
+          <button type="button" class="mochy-chip" data-local-filter="uploaded" role="tab" aria-selected="false">From Phone</button>
+        </div>
+        <div class="inline-actions">
+          <button type="button" class="btn-solid-white is-sm" id="local-play-all-btn">Play all</button>
+          <button type="button" class="btn-surface-pill is-sm" id="local-shuffle-btn">Shuffle</button>
+        </div>
+      </div>
+
+      <ul class="song-rows-list" id="local-tracks-list" aria-label="Local audio tracks"></ul>
+    </section>
+
+    <!-- ==================== TAB 5: SETTINGS / MOSA TAB ==================== -->
+    <section class="app-page" id="page-settings" data-page="settings" aria-label="Mosa Music settings" hidden>
+      <div class="page-head-row">
+        <div class="settings-brand-head">
+          <img src="assets/icon-192.png" alt="Mosa Music icon" class="settings-brand-icon" width="46" height="46">
+          <div>
+            <h1 class="page-big-title is-tight">Mosa Music</h1>
+            <p class="page-sub-caption">Spatial music app · Created by Candra</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="settings-grid">
+        <!-- Install as Mobile App (PWA) Card -->
+        <article class="settings-card is-highlight">
+          <div class="settings-card-head">
+            <h2>Install Mosa Music di HP (App Mode)</h2>
+            <span class="install-status-badge" id="install-status-badge">Ready</span>
+          </div>
+          <p class="settings-desc">Pasang Mosa Music ke layar utama HP kamu supaya tampil full-screen tanpa address bar browser — persis aplikasi native.</p>
+
+          <div class="hero-btn-row">
+            <button type="button" class="btn-accent-pill" id="pwa-install-btn" hidden>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 19h16"/></svg>
+              <span>Install Mosa Music App</span>
+            </button>
+            <a class="btn-solid-white" href="https://github.com/alxriss/mosa-music/releases/latest" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 19h16"/></svg>
+              <span>Download APK / EXE (GitHub)</span>
+            </a>
+          </div>
+
+          <div class="install-steps-grid">
+            <div class="install-step-box">
+              <strong>Android (Chrome / Edge)</strong>
+              <p>Ketuk ikon <strong>Install</strong> di atas, atau buka menu <strong>⋮</strong> → pilih <strong>Add to Home screen / Install app</strong>.</p>
+            </div>
+            <div class="install-step-box">
+              <strong>iPhone / iPad (Safari)</strong>
+              <p>Buka di Safari, ketuk tombol <strong>Share (⬆)</strong> di bawah → pilih <strong>Add to Home Screen</strong> → klik <strong>Add</strong>.</p>
+            </div>
+          </div>
+        </article>
+
+        <!-- Profile & Background Audio -->
+        <article class="settings-card">
+          <h2>Profile &amp; Audio</h2>
+          <div class="setting-row">
+            <label for="setting-profile-name" class="setting-label">
+              <span>Display name</span>
+              <small>Shown in the Home greeting card</small>
+            </label>
+            <input type="text" id="setting-profile-name" class="mochy-text-input" maxlength="24" placeholder="Mosa">
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-label">
+              <span>Sleep timer</span>
+              <small id="sleep-timer-status">Off</small>
+            </div>
+            <div class="chip-row is-compact" id="sleep-timer-chips">
+              <button type="button" class="mochy-chip is-active" data-sleep="0">Off</button>
+              <button type="button" class="mochy-chip" data-sleep="15">15m</button>
+              <button type="button" class="mochy-chip" data-sleep="30">30m</button>
+              <button type="button" class="mochy-chip" data-sleep="60">60m</button>
+            </div>
+          </div>
+        </article>
+
+        <!-- Appearance & Lyrics -->
+        <article class="settings-card">
+          <h2>Appearance &amp; Lyrics</h2>
+          <label class="setting-toggle-row">
+            <span class="setting-label">
+              <span>Ambient liquid backdrop</span>
+              <small>Smooth 4×4 album color shader behind Home &amp; Now Playing</small>
+            </span>
+            <input type="checkbox" id="setting-ambient-toggle" class="mochy-switch" checked>
+          </label>
+
+          <label class="setting-toggle-row">
+            <span class="setting-label">
+              <span>Lyrics depth blur</span>
+              <small>Softly blur inactive lines around the sung lyric</small>
+            </span>
+            <input type="checkbox" id="setting-lyrics-blur" class="mochy-switch" checked>
+          </label>
+
+          <div class="setting-row">
+            <label for="setting-lyrics-size" class="setting-label">
+              <span>Lyrics text scale</span>
+              <small id="lyrics-size-val">100%</small>
+            </label>
+            <input type="range" id="setting-lyrics-size" class="mochy-slider is-setting" min="80" max="135" value="100">
+          </div>
+        </article>
+
+        <!-- Credits (Respecting Mochy's Open-Source Ask) -->
+        <article class="settings-card">
+          <h2>About &amp; Credits</h2>
+          <p class="settings-desc">
+            <strong>Mosa Music</strong> · Created by Candra.<br>
+            Interface language &amp; ambient glass design inspired by <strong>Mochy Music</strong>.<br>
+            Synced lyrics powered by <strong>LRCLIB</strong> · Local streaming from <code class="inline-code">music/</code>.
+          </p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <!-- ======================================================================
+       DESKTOP RIGHT-SIDE SLIDE-OUT GLASS PANE (Queue & Synced Lyrics, w: 340px)
+       ====================================================================== -->
+  <aside class="side-pane" id="desktop-side-pane" aria-label="Queue and Lyrics pane" hidden>
+    <div class="side-pane-head">
+      <div class="pane-tabs" role="tablist">
+        <button type="button" class="pane-tab-btn is-active" data-pane-tab="queue" role="tab" aria-selected="true">Up Next</button>
+        <button type="button" class="pane-tab-btn" data-pane-tab="lyrics" role="tab" aria-selected="false">Lyrics</button>
+      </div>
+      <button type="button" class="pane-close-btn" id="pane-close-btn" aria-label="Close side pane">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+
+    <div class="side-pane-body" id="pane-queue-view">
+      <div class="pane-sub-actions">
+        <span class="pane-count-label" id="pane-queue-count">3 tracks in queue</span>
+        <button type="button" class="pane-text-btn" id="pane-queue-clear">Clear</button>
+      </div>
+      <ul class="queue-list" id="desktop-queue-list" aria-label="Up Next queue"></ul>
+    </div>
+
+    <div class="side-pane-body is-lyrics-pane" id="pane-lyrics-view" hidden>
+      <div class="lyrics-source-bar">
+        <span class="lyrics-source-chip" id="pane-lyrics-source">LRCLIB</span>
+      </div>
+      <div class="lyrics-scroll-container" id="pane-lyrics-list"></div>
+    </div>
+  </aside>
+
+  <!-- ======================================================================
+       MOBILE FLOATING MINI-PLAYER CARD + 5-TAB GLASS BOTTOM NAV (phone.rs)
+       ====================================================================== -->
+  <div class="phone-chrome" id="phone-chrome">
+    <div class="phone-mini-player" id="phone-mini-player" role="region" aria-label="Mini audio player">
+      <button type="button" class="phone-mini-body" id="phone-mini-open-btn" aria-label="Expand full player">
+        <span class="phone-mini-art-wrap" id="phone-mini-art-wrap">
+          <img id="phone-mini-art" class="phone-mini-art" src="assets/icon-192.png" alt="" width="40" height="40">
+        </span>
+        <span class="phone-mini-meta">
+          <span class="phone-mini-title" id="phone-mini-title">Nocturne in Sand</span>
+          <span class="phone-mini-sub" id="phone-mini-artist">Mosa Ensemble</span>
+        </span>
+      </button>
+      <div class="phone-mini-actions">
+        <button type="button" class="phone-mini-icon-btn" id="phone-mini-play-btn" aria-label="Play or pause">
+          <svg id="phone-mini-play-icon" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.5 4.8a1 1 0 0 1 1.52-.85l11.2 7.2a1 1 0 0 1 0 1.7l-11.2 7.2a1 1 0 0 1-1.52-.85V4.8z"/></svg>
+          <svg id="phone-mini-pause-icon" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden><rect x="6" y="4.5" width="4.4" height="15" rx="1.4"/><rect x="13.6" y="4.5" width="4.4" height="15" rx="1.4"/></svg>
+        </button>
+        <button type="button" class="phone-mini-icon-btn" id="phone-mini-next-btn" aria-label="Next track">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15.8 6H18v12h-2.2V6zM5 18l9.5-6L5 6v12z"/></svg>
+        </button>
+      </div>
+      <div class="phone-mini-progress-rail" aria-hidden="true">
+        <div class="phone-mini-progress-fill" id="phone-mini-progress-fill"></div>
+      </div>
+    </div>
+
+    <nav class="phone-nav-pill" aria-label="Mobile navigation">
+      <button type="button" class="phone-tab-btn is-active" data-tab="home" aria-label="Home">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5V20a1.5 1.5 0 0 1-1.5 1.5H15v-6.5h-6v6.5H4.5A1.5 1.5 0 0 1 3 20v-9.5Z"/></svg>
+        <span>Home</span>
+      </button>
+      <button type="button" class="phone-tab-btn" data-tab="search" aria-label="Search">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5L21 21"/></svg>
+        <span>Search</span>
+      </button>
+      <button type="button" class="phone-tab-btn" data-tab="library" aria-label="Library">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 5v14M9 5v14M14 5l6 14"/></svg>
+        <span>Library</span>
+      </button>
+      <button type="button" class="phone-tab-btn" data-tab="local" aria-label="Local">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4.6l2 2.4H19a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg>
+        <span>Local</span>
+      </button>
+      <button type="button" class="phone-tab-btn" data-tab="settings" aria-label="Mosa Settings">
+        <svg width="20" height="20" viewBox="0 0 136 136" fill="none" aria-hidden="true">
+          <path d="M107.5 54.5C120.5 62 120.5 80.5 107.5 88L51.5 120.3C38.5 127.8 22.2 118.4 22.2 103.5V39C22.2 24.1 38.5 14.7 51.5 22.2L107.5 54.5Z" stroke="currentColor" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M45 83.5V56.5L59.5 73.5L74 56.5V83.5" stroke="currentColor" stroke-width="9.5" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="92" cy="71.2" r="5.5" fill="#ff5c8a"/>
+        </svg>
+        <span>Mosa</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ======================================================================
+       FULL-SCREEN NOW PLAYING OVERLAY (Desktop Flagship Split & Phone Pull Sheet)
+       ====================================================================== -->
+  <div class="full-player" id="full-player" role="dialog" aria-modal="true" aria-label="Full-screen Now Playing" hidden>
+    <div class="fp-backdrop" aria-hidden="true">
+      <canvas id="fp-ambient-canvas" class="ambient-canvas"></canvas>
+      <div class="fp-shade"></div>
+    </div>
+
+    <!-- Top Handle & Dismiss Bar -->
+    <div class="fp-top-bar">
+      <button type="button" class="fp-round-btn" id="fp-close-btn" aria-label="Close full player" title="Minimize">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+      </button>
+
+      <div class="fp-drag-handle" id="fp-drag-handle" aria-hidden="true"></div>
+
+      <span class="fp-top-spacer" aria-hidden="true"></span>
+    </div>
+
+    <!-- Main Content Grid (Desktop: 2-Column Split Cover | Lyrics/Queue; Phone: Swappable View) -->
+    <div class="fp-layout" id="fp-layout" data-phone-view="cover">
+      <!-- Compact Header (Phone Lyrics / Queue mode only) -->
+      <div class="fp-compact-header" id="fp-compact-header">
+        <img id="fp-compact-art" src="assets/icon-192.png" alt="" width="48" height="48">
+        <div class="fp-compact-meta">
+          <p class="fp-compact-title" id="fp-compact-title">Nocturne in Sand</p>
+          <p class="fp-compact-artist" id="fp-compact-artist">Mosa Ensemble</p>
+        </div>
+        <span class="lyrics-source-chip" id="fp-lyrics-source">LRCLIB</span>
+      </div>
+
+      <!-- LEFT COLUMN (Desktop) / COVER STAGE (Mobile) -->
+      <div class="fp-cover-col">
+        <div class="fp-artwork-stage" id="fp-artwork-stage">
+          <div class="fp-cover-box" id="fp-cover-box">
+            <img id="fp-cover-img" class="fp-cover-img" src="assets/icon-512.png" alt="Album cover">
+            <!-- YouTube Video Player Mount (shown only when playing YouTube in Video mode) -->
+            <div class="fp-yt-video-wrap" id="fp-yt-video-wrap" hidden>
+              <div id="yt-player-mount" class="yt-player-mount"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="fp-title-block">
+          <div class="fp-title-text">
+            <h2 class="fp-song-title" id="fp-song-title">Nocturne in Sand</h2>
+            <p class="fp-song-artist" id="fp-song-artist">Mosa Ensemble</p>
+          </div>
+          <button type="button" class="fp-like-btn" id="fp-like-btn" aria-label="Like song" aria-pressed="false" title="Like">
+            <svg class="heart-outline" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
+            </svg>
+            <svg class="heart-filled" width="20" height="20" viewBox="0 0 24 24" fill="#ff5c8a" aria-hidden="true" hidden>
+              <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
+            </svg>
+          </button>
+        </div>
+
+        <!-- Mobile Live 1-Line Lyric Teaser Pill (tap to open full synced lyrics) -->
+        <button type="button" class="fp-lyric-teaser" id="fp-lyric-teaser" hidden>
+          <span id="fp-lyric-teaser-text">Tap for synced lyrics</span>
+        </button>
+
+        <!-- Shared Scrubber & Transport Controls -->
+        <div class="fp-controls-block">
+          <div class="fp-scrubber-wrap">
+            <label for="fp-seek-slider" class="visually-hidden">Track timeline</label>
+            <input type="range" id="fp-seek-slider" class="mochy-slider fp-seek-slider" min="0" max="1000" value="0">
+            <div class="fp-time-row">
+              <span id="fp-time-cur">0:00</span>
+              <span id="fp-time-rem">-0:26</span>
+            </div>
+          </div>
+
+          <div class="fp-transport-row">
+            <button type="button" class="fp-ctrl-btn" id="fp-shuffle-btn" aria-label="Shuffle" aria-pressed="false">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+            </button>
+            <button type="button" class="fp-ctrl-btn is-skip" id="fp-prev-btn" aria-label="Previous track">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 6h2.2v12H6V6zm3.5 6 9.5 6V6l-9.5 6z"/></svg>
+            </button>
+            <button type="button" class="fp-play-circle" id="fp-play-btn" aria-label="Play or pause">
+              <svg id="fp-play-icon" width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.5 4.8a1 1 0 0 1 1.52-.85l11.2 7.2a1 1 0 0 1 0 1.7l-11.2 7.2a1 1 0 0 1-1.52-.85V4.8z"/></svg>
+              <svg id="fp-pause-icon" width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden><rect x="6" y="4.5" width="4.4" height="15" rx="1.4"/><rect x="13.6" y="4.5" width="4.4" height="15" rx="1.4"/></svg>
+            </button>
+            <button type="button" class="fp-ctrl-btn is-skip" id="fp-next-btn" aria-label="Next track">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15.8 6H18v12h-2.2V6zM5 18l9.5-6L5 6v12z"/></svg>
+            </button>
+            <button type="button" class="fp-ctrl-btn" id="fp-repeat-btn" aria-label="Repeat" aria-pressed="false">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>
+              <span class="pill-repeat-one" id="fp-repeat-one" hidden>1</span>
+            </button>
+          </div>
+
+          <!-- Bottom Action Row (Lyrics · Queue · Add Playlist · Video) -->
+          <div class="fp-bottom-row">
+            <button type="button" class="fp-util-btn" id="fp-lyrics-toggle" aria-label="Lyrics" aria-pressed="false">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h11M4 11h16M4 16h9M17 15v5a2 2 0 1 1-2-2h2z"/></svg>
+              <span>Lyrics</span>
+            </button>
+            <button type="button" class="fp-util-btn" id="fp-queue-toggle" aria-label="Queue" aria-pressed="false">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+              <span>Queue</span>
+            </button>
+            <button type="button" class="fp-util-btn" id="fp-add-pl-btn" aria-label="Add to playlist">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              <span>Save</span>
+            </button>
+            <button type="button" class="fp-util-btn" id="fp-video-toggle" aria-label="Toggle video" hidden>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M10 9.5l5 2.5-5 2.5v-5z" fill="currentColor" stroke="none"/></svg>
+              <span>Video</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT COLUMN (Desktop Flagship Lyrics/Queue) / SWAPPED VIEW (Phone) -->
+      <div class="fp-panel-col">
+        <div class="fp-panel-tabs">
+          <button type="button" class="fp-panel-tab is-active" data-fp-panel="lyrics">Lyrics</button>
+          <button type="button" class="fp-panel-tab" data-fp-panel="queue">Up Next</button>
+          <span class="lyrics-source-chip" id="fp-desktop-lyrics-src">LRCLIB</span>
+        </div>
+
+        <div class="fp-lyrics-stage" id="fp-lyrics-stage">
+          <div class="lyrics-scroll-container is-large" id="fp-lyrics-list"></div>
+        </div>
+
+        <div class="fp-queue-stage" id="fp-queue-stage" hidden>
+          <ul class="queue-list" id="fp-queue-list" aria-label="Full player queue"></ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================================
+       NATIVE <dialog> MODAL: NEW PLAYLIST & ADD TO PLAYLIST
+       ====================================================================== -->
+  <dialog class="mochy-dialog" id="playlist-dialog" aria-labelledby="playlist-dialog-title">
+    <form method="dialog" class="dialog-body" id="playlist-dialog-form">
+      <h2 id="playlist-dialog-title">New playlist</h2>
+      <p class="dialog-sub" id="playlist-dialog-sub">Give your playlist a name to save tracks.</p>
+      <label for="playlist-name-input" class="visually-hidden">Playlist name</label>
+      <input type="text" id="playlist-name-input" class="mochy-text-input is-full" maxlength="40" placeholder="Late Night Drives" required>
+      <div class="dialog-actions">
+        <button type="button" class="btn-glass-pill" id="playlist-dialog-cancel">Cancel</button>
+        <button type="submit" class="btn-solid-white" id="playlist-dialog-submit">Create</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="mochy-dialog" id="add-to-pl-dialog" aria-labelledby="add-to-pl-title">
+    <div class="dialog-body">
+      <h2 id="add-to-pl-title">Save to playlist</h2>
+      <p class="dialog-sub" id="add-to-pl-track-name">Track</p>
+      <div class="dialog-playlist-list" id="add-to-pl-list"></div>
+      <div class="dialog-actions">
+        <button type="button" class="btn-glass-pill" id="add-to-pl-new">+ New playlist</button>
+        <button type="button" class="btn-solid-white" id="add-to-pl-close">Done</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Toast feedback + Screen reader live region -->
+  <div class="mochy-toast" id="mochy-toast" role="status" aria-live="polite" hidden></div>
+  <div id="live-status" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="audio-engine.js?v=7"></script>
+  <script src="app.js?v=7"></script>
+</body>
+</html>

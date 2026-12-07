@@ -1,0 +1,151 @@
+name: Build & Release Mosa Music
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.0)"
+        required: true
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release version
+        id: ver
+        shell: bash
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          VER="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Prepare signing keystore
+        shell: bash
+        run: |
+          keytool -genkeypair -v \
+            -keystore "$RUNNER_TEMP/mosa-release.jks" \
+            -storetype PKCS12 \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -alias mosa \
+            -storepass mosa123456 \
+            -keypass mosa123456 \
+            -dname "CN=Mosa Music, O=Candra, C=ID"
+
+      - name: Build signed Android APK
+        working-directory: android
+        env:
+          MOSA_VERSION_NAME: ${{ steps.ver.outputs.version }}
+          MOSA_VERSION_CODE: ${{ github.run_number }}
+          MOSA_KEYSTORE_PATH: ${{ runner.temp }}/mosa-release.jks
+          MOSA_KEYSTORE_PASS: mosa123456
+          MOSA_KEY_ALIAS: mosa
+          MOSA_KEY_PASS: mosa123456
+        run: |
+          gradle assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk "MosaMusic-${{ steps.ver.outputs.version }}-android.apk"
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mosa-android-apk
+          path: android/MosaMusic-*.apk
+
+  build-windows:
+    name: Build Windows EXE
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release version
+        id: ver
+        shell: pwsh
+        run: |
+          $tag = "${{ github.event.inputs.tag }}"
+          if (-not $tag) { $tag = "${{ github.ref_name }}" }
+          $ver = $tag -replace '^v', ''
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Sync version & build Windows installers
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+          $pkg.version = "${{ steps.ver.outputs.version }}"
+          $pkg | ConvertTo-Json -Depth 10 | Set-Content package.json -Encoding UTF8
+          npm install
+          npm run build:win
+
+      - name: Upload Windows EXE artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mosa-windows-exe
+          path: desktop/dist/MosaMusic-*.exe
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-android, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve release tag
+        id: ver
+        shell: bash
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Publish Release to GitHub
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: Mosa Music ${{ steps.ver.outputs.tag }}
+          generate_release_notes: true
+          body: |
+            ## Mosa Music ${{ steps.ver.outputs.tag }}
+
+            ### Downloads
+            - **Android (`.apk`)**: `MosaMusic-*-android.apk` — install langsung di HP Android
+            - **Windows Installer (`.exe`)**: `MosaMusic-*-win64-Setup.exe` — installer desktop Windows 10/11
+            - **Windows Portable (`.exe`)**: `MosaMusic-*-win64-Portable.exe` — langsung buka tanpa install
+            - **iPhone / iPad**: Buka https://mosaekstraktor.biz.id di Safari → **Share (`⬆`)** → **Add to Home Screen**
+
+            > *Windows SmartScreen / Android Play Protect mungkin menampilkan peringatan karena aplikasi open-source belum memakai sertifikat berbayar — pilih **More info → Run anyway** / **Install anyway**.*
+          files: release-assets/*

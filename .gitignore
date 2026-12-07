@@ -1,0 +1,29 @@
+# Local tools, agent files & secrets
+.agents/
+skills-lock.json
+mosa-listening.figcraft
+start-mosa.bat
+*.pem
+*.jks
+*.keystore
+*.env
+
+# Personal local music & private photos (never upload to public GitHub!)
+music/*
+!music/.gitkeep
+assets/photos/
+assets/mosa-subject.png
+assets/ch*
+
+# Build outputs & dependencies
+node_modules/
+desktop/node_modules/
+desktop/dist/
+desktop/web-bundle/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.log
+.DS_Store
+Thumbs.db

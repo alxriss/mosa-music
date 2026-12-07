@@ -1,0 +1,54 @@
+{
+  "name": "mosa-music-desktop",
+  "version": "1.0.0",
+  "description": "Mosa Music — Ambient desktop music player with synced lyrics, Song Gacha, and local library",
+  "author": "Candra",
+  "license": "MIT",
+  "main": "main.js",
+  "scripts": {
+    "prepare-web": "node copy-web.mjs",
+    "start": "node copy-web.mjs && electron .",
+    "build:win": "node copy-web.mjs && electron-builder --win --x64"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.mosa.music.desktop",
+    "productName": "Mosa Music",
+    "copyright": "Created by Candra",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "embedded-server.mjs",
+      "web-bundle/**/*"
+    ],
+    "win": {
+      "icon": "web-bundle/assets/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        },
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Mosa Music",
+      "artifactName": "MosaMusic-${version}-win64-Setup.${ext}"
+    },
+    "portable": {
+      "artifactName": "MosaMusic-${version}-win64-Portable.${ext}"
+    }
+  }
+}
