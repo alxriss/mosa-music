@@ -246,6 +246,9 @@ class MosaAudioEngine {
     this.lastPosSyncMs = 0;
     this.consecutiveAudioErrors = 0;
     this.consecutiveYtErrors = 0;
+    this.failedYtVideoIds = new Set();
+    this.altAttemptCounts = new Map();
+    this.isFindingAlt = false;
 
     // Persistent DOM-attached native <audio> element (kept OUTSIDE AudioContext so iOS Safari
     // & Android Chrome keep playing seamlessly when opening WhatsApp, switching tabs, or locking screen!)
@@ -421,6 +424,13 @@ class MosaAudioEngine {
         events: {
           onReady: () => {
             this.ytReady = true;
+            try {
+              const iframe = this.ytPlayer.getIframe?.();
+              if (iframe) {
+                iframe.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
+                iframe.setAttribute("allow", "autoplay; encrypted-media; picture-in-picture");
+              }
+            } catch {}
             this.ytPlayer.setVolume(Math.round(this.volume * 100));
             if (this.muted) this.ytPlayer.mute();
             if (this.pendingYtVideoId) {
@@ -459,16 +469,78 @@ class MosaAudioEngine {
           },
           onError: (ev) => {
             if (!this.currentTrackObj || this.currentTrackObj.type !== "youtube") return;
+            const failedTrack = this.currentTrackObj;
+            const failedVid = failedTrack.videoId;
+            if (failedVid) this.failedYtVideoIds.add(failedVid);
+
             this.isBuffering = false;
             this.isPlaying = false;
             this.consecutiveYtErrors++;
-            const isEmbedBlocked = ev.data === 101 || ev.data === 150;
-            const msg = isEmbedBlocked
-              ? `"${this.currentTrackObj.title}" restricts embedded playback. Trying next version...`
-              : `Unable to play "${this.currentTrackObj.title}" on YouTube. Skipping to next track.`;
-            if (this.onAudioError) this.onAudioError(msg);
-            if (this.consecutiveYtErrors <= 3 && this.activeList.length > 1) {
+
+            const trackKey = failedTrack.id || failedVid || failedTrack.title;
+            const attempts = this.altAttemptCounts.get(trackKey) || 0;
+            const canTryAlt = (ev.data === 101 || ev.data === 150 || ev.data === 153 || ev.data === 100) && attempts < 2 && !this.isFindingAlt;
+
+            if (canTryAlt) {
+              this.altAttemptCounts.set(trackKey, attempts + 1);
+              this.isFindingAlt = true;
+              this.isBuffering = true;
+              if (this.onAudioError) {
+                this.onAudioError(`Mencari versi pemutar lain untuk "${failedTrack.title}"...`);
+              }
+              const excludeList = Array.from(this.failedYtVideoIds).slice(-12).join(",");
+              const params = new URLSearchParams({
+                title: failedTrack.title || "",
+                artist: failedTrack.artist || "",
+                duration: String(failedTrack.duration || 0),
+                exclude: excludeList,
+              });
+              fetch(`/api/alt-video?${params.toString()}`)
+                .then((r) => r.json())
+                .then((data) => {
+                  this.isFindingAlt = false;
+                  if (this.currentTrackObj !== failedTrack) return;
+                  if (data && data.found && data.track && data.track.videoId && !this.failedYtVideoIds.has(data.track.videoId)) {
+                    failedTrack.videoId = data.track.videoId;
+                    if (data.track.duration > 30) failedTrack.duration = data.track.duration;
+                    this.isBuffering = true;
+                    this.isPlaying = true;
+                    if (this.ytReady && this.ytPlayer) {
+                      this.ytPlayer.loadVideoById(data.track.videoId);
+                    } else {
+                      this.pendingYtVideoId = data.track.videoId;
+                    }
+                    if (this.onStateChange) this.onStateChange();
+                    return;
+                  }
+                  this.isBuffering = false;
+                  this.isPlaying = false;
+                  if (this.onAudioError) {
+                    this.onAudioError(`"${failedTrack.title}" tidak tersedia untuk diputar. Lanjut ke lagu berikutnya.`);
+                  }
+                  if (this.consecutiveYtErrors <= 4 && this.activeList.length > 1) {
+                    window.setTimeout(() => this.stepTrack(1), 500);
+                  } else if (this.onStateChange) {
+                    this.onStateChange();
+                  }
+                })
+                .catch(() => {
+                  this.isFindingAlt = false;
+                  this.isBuffering = false;
+                  if (this.currentTrackObj === failedTrack && this.consecutiveYtErrors <= 4 && this.activeList.length > 1) {
+                    window.setTimeout(() => this.stepTrack(1), 500);
+                  }
+                });
+              return;
+            }
+
+            if (this.onAudioError) {
+              this.onAudioError(`"${failedTrack.title}" tidak dapat diputar. Lanjut ke lagu berikutnya.`);
+            }
+            if (this.consecutiveYtErrors <= 4 && this.activeList.length > 1) {
               window.setTimeout(() => this.stepTrack(1), 650);
+            } else if (this.onStateChange) {
+              this.onStateChange();
             }
           },
         },

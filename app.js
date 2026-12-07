@@ -230,7 +230,7 @@
   const localShuffleBtn = document.getElementById("local-shuffle-btn");
   const localTracksList = document.getElementById("local-tracks-list");
 
-  // Settings & PWA
+  // Settings, PWA & Live Updates
   const pwaInstallBtn = document.getElementById("pwa-install-btn");
   const installStatusBadge = document.getElementById("install-status-badge");
   const settingProfileName = document.getElementById("setting-profile-name");
@@ -240,6 +240,13 @@
   const settingLyricsBlur = document.getElementById("setting-lyrics-blur");
   const settingLyricsSize = document.getElementById("setting-lyrics-size");
   const lyricsSizeVal = document.getElementById("lyrics-size-val");
+  const settingsVersionLabel = document.getElementById("settings-version-label");
+  const settingsCheckUpdateBtn = document.getElementById("settings-check-update-btn");
+  const updateToast = document.getElementById("update-toast");
+  const updateToastTitle = document.getElementById("update-toast-title");
+  const updateToastNotes = document.getElementById("update-toast-notes");
+  const updateApplyBtn = document.getElementById("update-apply-btn");
+  const updateDismissBtn = document.getElementById("update-dismiss-btn");
 
   // Dialogs
   const playlistDialog = document.getElementById("playlist-dialog");
@@ -946,12 +953,15 @@
   // ========================================================================
 
   async function refreshPcLibrary() {
+    const desktopLocalOrigin = window.MOSA_DESKTOP?.localOrigin || "";
+    const endpoint = desktopLocalOrigin ? `${desktopLocalOrigin}/api/local-library` : "/api/local-library";
     try {
-      const res = await fetch("/api/local-library");
+      const res = await fetch(endpoint);
       if (!res.ok) return pcTracks;
       const data = await res.json();
       pcTracks = (data.results || []).map((t) => ({
         ...t,
+        url: desktopLocalOrigin && t.url && t.url.startsWith("/") ? `${desktopLocalOrigin}${t.url}` : t.url,
         artwork: t.artwork || makeFallbackCover(t.title, t.mood || "PC"),
       }));
       renderHomePcShelf();
@@ -2430,6 +2440,153 @@
   }
 
   // ========================================================================
+  // 12B. LIVE UPDATE NOTIFIER (Zero-downtime deploy detection via /api/version)
+  // ========================================================================
+
+  let initialBuildId = null;
+  let pendingUpdateInfo = null;
+  let dismissedBuildId = null;
+  const supportsPopoverApi = Object.hasOwn(HTMLElement.prototype, "popover");
+
+  function announceUpdate(text) {
+    try {
+      if (typeof document.ariaNotify === "function") {
+        document.ariaNotify(text);
+        return;
+      }
+    } catch {}
+    if (liveStatusEl) liveStatusEl.textContent = text;
+  }
+
+  function showUpdateBanner(info) {
+    if (!updateToast || !info) return;
+    if (document.querySelector("dialog[open]")) return; // Avoid popping behind an active modal dialog
+
+    const titleText = info.version ? `Update baru tersedia (v${info.version})` : "Update baru tersedia";
+    const notesText = info.notes || "Perbaikan selesai — klik Update untuk memuat versi terbaru.";
+    if (updateToastTitle) updateToastTitle.textContent = titleText;
+    if (updateToastNotes) updateToastNotes.textContent = notesText;
+
+    updateToast.hidden = false;
+    if (supportsPopoverApi && typeof updateToast.showPopover === "function") {
+      try {
+        if (!updateToast.matches(":popover-open")) updateToast.showPopover();
+      } catch {
+        updateToast.classList.add("is-open");
+      }
+    } else {
+      updateToast.classList.add("is-open");
+    }
+    announceUpdate(`${titleText}. ${notesText} Actions available.`);
+  }
+
+  function hideUpdateBanner() {
+    if (!updateToast) return;
+    if (supportsPopoverApi && typeof updateToast.hidePopover === "function") {
+      try {
+        if (updateToast.matches(":popover-open")) updateToast.hidePopover();
+      } catch {}
+    }
+    updateToast.classList.remove("is-open");
+    updateToast.hidden = true;
+  }
+
+  async function applyLiveUpdate() {
+    if (updateApplyBtn) {
+      updateApplyBtn.disabled = true;
+      updateApplyBtn.textContent = "Updating...";
+    }
+    try {
+      if ("caches" in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+      if ("serviceWorker" in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.update().catch(() => {})));
+      }
+    } catch {}
+    window.location.reload();
+  }
+
+  async function checkServerVersion(manual = false) {
+    try {
+      const res = await fetch(`/api/version?t=${Date.now()}`, { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data || !data.buildId) return;
+
+      if (!initialBuildId) {
+        initialBuildId = data.buildId;
+        if (settingsVersionLabel) {
+          const desktopTag = window.MOSA_DESKTOP?.isDesktop ? " · Desktop App" : "";
+          settingsVersionLabel.textContent = `v${data.version || "1.0.3"}${desktopTag} (Terbaru)`;
+        }
+        if (manual) showToast("Mosa Music sudah di versi terbaru!");
+        return;
+      }
+
+      if (data.buildId !== initialBuildId) {
+        pendingUpdateInfo = data;
+        if (settingsVersionLabel) {
+          settingsVersionLabel.textContent = `Update v${data.version || ""} siap dipasang!`;
+        }
+        if (settingsCheckUpdateBtn) {
+          settingsCheckUpdateBtn.textContent = "Update sekarang";
+        }
+        if (manual || dismissedBuildId !== data.buildId) {
+          showUpdateBanner(data);
+        }
+      } else if (manual) {
+        showToast("Mosa Music sudah di versi terbaru!");
+      }
+    } catch {
+      if (manual) showToast("Tidak bisa memeriksa update saat ini.");
+    }
+  }
+
+  function initLiveUpdateWatcher() {
+    checkServerVersion(false);
+    window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        checkServerVersion(false);
+      }
+    }, 45000);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        checkServerVersion(false);
+      }
+    });
+    // If an update arrived while a dialog was open, surface it once the dialog closes
+    document.querySelectorAll("dialog.mochy-dialog").forEach((dlg) => {
+      dlg.addEventListener("close", () => {
+        if (pendingUpdateInfo && dismissedBuildId !== pendingUpdateInfo.buildId) {
+          window.setTimeout(() => showUpdateBanner(pendingUpdateInfo), 250);
+        }
+      });
+    });
+
+    if (updateApplyBtn) {
+      updateApplyBtn.addEventListener("click", applyLiveUpdate);
+    }
+    if (updateDismissBtn) {
+      updateDismissBtn.addEventListener("click", () => {
+        if (pendingUpdateInfo?.buildId) dismissedBuildId = pendingUpdateInfo.buildId;
+        hideUpdateBanner();
+      });
+    }
+    if (settingsCheckUpdateBtn) {
+      settingsCheckUpdateBtn.addEventListener("click", () => {
+        if (pendingUpdateInfo && pendingUpdateInfo.buildId !== initialBuildId) {
+          applyLiveUpdate();
+        } else {
+          checkServerVersion(true);
+        }
+      });
+    }
+  }
+
+  // ========================================================================
   // BOOT
   // ========================================================================
 
@@ -2442,6 +2599,7 @@
   renderQueues();
   syncPlaybackUI();
   initPwaSupport();
+  initLiveUpdateWatcher();
   loadHomeFeeds();
 
   // Gentle Hero auto-turn every 11s when on Home & Gacha not spinning

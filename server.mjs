@@ -36,13 +36,15 @@ try {
   fs.mkdirSync(musicDir, { recursive: true });
 } catch {}
 
-// Lightweight in-memory search, lyrics & Spotify metadata cache
+// Lightweight in-memory search, lyrics, Spotify & embed-check cache
 const searchCache = new Map();
 const lyricsCache = new Map();
 const spotifyCache = new Map();
+const embedCheckCache = new Map();
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const LYRICS_TTL_MS = 30 * 60 * 1000;
 const SPOTIFY_TTL_MS = 10 * 60 * 1000;
+const EMBED_CHECK_TTL_MS = 30 * 60 * 1000;
 
 function sendJson(res, status, payload) {
   res.writeHead(status, {
@@ -733,6 +735,162 @@ async function handleApiMatchTrack(reqUrl, res) {
   }
 }
 
+async function checkYouTubeEmbeddable(videoId) {
+  if (!videoId || !/^[A-Za-z0-9_-]{8,15}$/.test(videoId)) return false;
+  const cached = embedCheckCache.get(videoId);
+  if (cached && Date.now() - cached.ts < EMBED_CHECK_TTL_MS) {
+    return cached.ok;
+  }
+  try {
+    const resp = await fetch(`https://www.youtube.com/embed/${videoId}`, {
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        Referer: "https://mosamusic.my.id/",
+      },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!resp.ok) {
+      embedCheckCache.set(videoId, { ts: Date.now(), ok: false });
+      return false;
+    }
+    const html = await resp.text();
+    const blocked =
+      /VIDEO_EMBEDDING_DISABLED|Playback on other websites has been disabled|LOGIN_REQUIRED|status\\?":\\?"UNPLAYABLE|status\\?":\\?"ERROR/i.test(
+        html
+      );
+    const ok = !blocked;
+    if (embedCheckCache.size > 400) {
+      const oldest = embedCheckCache.keys().next().value;
+      if (oldest) embedCheckCache.delete(oldest);
+    }
+    embedCheckCache.set(videoId, { ts: Date.now(), ok });
+    return ok;
+  } catch {
+    return true;
+  }
+}
+
+async function findAlternativeEmbeddableTrack(title, artist, durationSec = 0, excludeSet = new Set()) {
+  const cleanTitle = cleanSongMetadataForLyrics(title) || cleanSpotifyText(title);
+  const cleanArtist = cleanSpotifyText(artist).replace(/\s*-\s*Topic$/i, "").trim();
+  if (!cleanTitle) return null;
+
+  const primaryArtist = cleanArtist && !/music|unknown|library/i.test(cleanArtist)
+    ? cleanArtist.split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0].trim()
+    : "";
+  const baseQuery = primaryArtist ? `${primaryArtist} ${cleanTitle}` : cleanTitle;
+
+  const queries = [
+    `${baseQuery} lyrics`,
+    `${baseQuery} audio`,
+    baseQuery,
+  ];
+
+  const pool = [];
+  const seen = new Set(excludeSet);
+
+  for (const q of queries) {
+    try {
+      const items = await searchYouTube(q, 8);
+      for (const item of items) {
+        if (!item?.videoId || seen.has(item.videoId)) continue;
+        seen.add(item.videoId);
+        pool.push(item);
+      }
+      if (pool.length >= 8) break;
+    } catch {}
+  }
+
+  if (pool.length === 0) return null;
+
+  const titleLower = cleanTitle.toLowerCase();
+  const artistLower = primaryArtist.toLowerCase();
+  const titleTokens = normalizeMatchTokens(cleanTitle);
+  const unwantedTags = ["karaoke", "instrumental", "nightcore", "slowed", "sped up", "8d audio", "1 hour", "cover"];
+
+  const scored = pool.map((cand) => {
+    let score = 0;
+    const candTitle = String(cand.title || "").toLowerCase();
+    const candArtist = String(cand.artist || "").toLowerCase();
+    if (durationSec > 30 && cand.duration > 30) {
+      const diff = Math.abs(cand.duration - durationSec);
+      if (diff <= 15) score += 32;
+      else if (diff <= 35) score += 18;
+      else if (diff > 120) score -= 24;
+    }
+    if (candTitle.includes("lyric") || candTitle.includes("audio")) score += 16;
+    if (titleTokens.length > 0) {
+      let matched = 0;
+      for (const tok of titleTokens) if (candTitle.includes(tok)) matched += 1;
+      score += Math.round((matched / titleTokens.length) * 26);
+    }
+    if (artistLower && (candArtist.includes(artistLower) || candTitle.includes(artistLower))) score += 14;
+    for (const tag of unwantedTags) {
+      if (candTitle.includes(tag) && !titleLower.includes(tag)) score -= 28;
+    }
+    return { cand, score };
+  });
+
+  scored.sort((a, b) => b.score - a.score);
+
+  for (const { cand } of scored.slice(0, 6)) {
+    const embeddable = await checkYouTubeEmbeddable(cand.videoId);
+    if (embeddable) {
+      return {
+        ...cand,
+        title: cleanSpotifyText(title) || cand.title,
+        artist: cleanSpotifyText(artist) || cand.artist,
+      };
+    }
+  }
+  return scored[0]?.cand || null;
+}
+
+async function handleApiAltVideo(reqUrl, res) {
+  const title = (reqUrl.searchParams.get("title") || "").trim();
+  const artist = (reqUrl.searchParams.get("artist") || "").trim();
+  const duration = Number(reqUrl.searchParams.get("duration")) || 0;
+  const excludeRaw = (reqUrl.searchParams.get("exclude") || "").trim();
+  const excludeSet = new Set(
+    excludeRaw
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+  );
+  if (!title) {
+    sendJson(res, 400, { found: false, track: null });
+    return;
+  }
+  try {
+    const track = await findAlternativeEmbeddableTrack(title, artist, duration, excludeSet);
+    sendJson(res, 200, { found: Boolean(track), track });
+  } catch {
+    sendJson(res, 200, { found: false, track: null });
+  }
+}
+
+function handleApiVersion(res) {
+  const versionPath = path.join(root, "version.json");
+  try {
+    const raw = fs.readFileSync(versionPath, "utf8");
+    const parsed = JSON.parse(raw);
+    sendJson(res, 200, {
+      version: String(parsed.version || "1.0.3"),
+      buildId: String(parsed.buildId || "1.0.3"),
+      notes: String(parsed.notes || "Pembaruan Mosa Music tersedia"),
+      updatedAt: String(parsed.updatedAt || ""),
+    });
+  } catch {
+    sendJson(res, 200, {
+      version: "1.0.3",
+      buildId: "1.0.3",
+      notes: "Mosa Music",
+      updatedAt: "",
+    });
+  }
+}
+
 function handleApiLocalLibrary(reqUrl, res) {
   const query = (reqUrl.searchParams.get("q") || "").trim().toLowerCase();
   let results = scanLocalMusicLibrary(musicDir);
@@ -855,6 +1013,16 @@ const server = http.createServer((req, res) => {
 
   if (reqPath === "/api/match-track") {
     handleApiMatchTrack(reqUrl, res);
+    return;
+  }
+
+  if (reqPath === "/api/alt-video") {
+    handleApiAltVideo(reqUrl, res);
+    return;
+  }
+
+  if (reqPath === "/api/version") {
+    handleApiVersion(res);
     return;
   }
 

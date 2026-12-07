@@ -1,6 +1,7 @@
-const { app, BrowserWindow, shell } = require("electron");
+const { app, BrowserWindow, shell, session } = require("electron");
 const path = require("node:path");
 
+const LIVE_APP_URL = "https://mosamusic.my.id/";
 let mainWindow = null;
 let embeddedServer = null;
 
@@ -22,6 +23,12 @@ async function createWindow() {
   const { startEmbeddedServer } = await import("./embedded-server.mjs");
   const started = await startEmbeddedServer({ webRoot, musicDir });
   embeddedServer = started.server;
+  const localOrigin = `http://127.0.0.1:${started.port}`;
+
+  // Clear stale HTTP disk cache on startup (keeps localStorage playlists/likes intact)
+  try {
+    await session.defaultSession.clearCache();
+  } catch {}
 
   mainWindow = new BrowserWindow({
     width: 1280,
@@ -42,6 +49,11 @@ async function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      preload: path.join(__dirname, "preload.js"),
+      additionalArguments: [
+        `--mosa-local-origin=${localOrigin}`,
+        `--mosa-app-version=${app.getVersion()}`,
+      ],
     },
   });
 
@@ -52,7 +64,27 @@ async function createWindow() {
     return { action: "deny" };
   });
 
-  await mainWindow.loadURL(`http://127.0.0.1:${started.port}/`);
+  // Load live HTTPS origin so YouTube IFrame playback works on 100% of licensed songs
+  // and web updates arrive live with in-app update notifications.
+  // Falls back cleanly to local embedded server if the PC is offline.
+  let fellBackToOffline = false;
+  mainWindow.webContents.on("did-fail-load", (_event, errorCode, _desc, validatedURL, isMainFrame) => {
+    if (!isMainFrame || fellBackToOffline) return;
+    if (errorCode === -3) return; // ERR_ABORTED
+    if (validatedURL && validatedURL.startsWith(LIVE_APP_URL)) {
+      fellBackToOffline = true;
+      mainWindow.loadURL(`${localOrigin}/`).catch(() => {});
+    }
+  });
+
+  try {
+    await mainWindow.loadURL(LIVE_APP_URL);
+  } catch {
+    if (!fellBackToOffline && mainWindow && !mainWindow.isDestroyed()) {
+      fellBackToOffline = true;
+      await mainWindow.loadURL(`${localOrigin}/`).catch(() => {});
+    }
+  }
 
   mainWindow.on("closed", () => {
     mainWindow = null;

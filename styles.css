@@ -2758,6 +2758,121 @@ dialog:modal {
   text-align: center;
 }
 
+/* Persistent Live Update Notification (manual popover in Top Layer) */
+.update-toast {
+  position: fixed;
+  inset: auto 18px 22px auto;
+  margin: 0;
+  width: min(390px, calc(100vw - 28px));
+  padding: 12px 14px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 92, 138, 0.36);
+  background: rgba(20, 20, 24, 0.94);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  color: #ffffff;
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.65);
+  z-index: 220;
+  display: none;
+  align-items: center;
+  gap: 11px;
+  opacity: 0;
+  transform: translateY(10px);
+  transition: opacity 220ms ease, transform 240ms var(--ease-spring), display 220ms ease, overlay 220ms ease;
+  transition-behavior: allow-discrete;
+}
+
+.update-toast:is(:popover-open, .is-open) {
+  display: flex;
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@starting-style {
+  .update-toast:is(:popover-open, .is-open) {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+.update-toast-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 12px rgba(255, 92, 138, 0.85);
+  flex-shrink: 0;
+}
+
+.update-toast-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.update-toast-copy strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1.3;
+}
+
+.update-toast-copy span {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.update-toast-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.btn-accent-pill.is-xs {
+  min-height: 32px;
+  padding: 0 13px;
+  font-size: 12px;
+}
+
+.update-close-btn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.78);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.update-close-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+
+@media (max-width: 768px) {
+  .update-toast {
+    inset: max(12px, env(safe-area-inset-top, 12px)) 14px auto 14px;
+    width: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .update-toast {
+    transition: none;
+    transform: none;
+  }
+}
+
 /* ==========================================================================
    RESPONSIVE: MOBILE PHONE APP LAYOUT (<= 768px — exact phone.rs & phone_player.rs)
    ========================================================================== */

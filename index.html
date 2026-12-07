@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=8">
+  <link rel="stylesheet" href="styles.css?v=9">
 </head>
 <body>
   <a href="#app-main" class="skip-link visually-hidden">Skip to content</a>
@@ -573,14 +573,21 @@
           </div>
         </article>
 
-        <!-- Credits (Respecting Mochy's Open-Source Ask) -->
+        <!-- Credits & Live Version Update -->
         <article class="settings-card">
-          <h2>About &amp; Credits</h2>
+          <h2>About &amp; Updates</h2>
           <p class="settings-desc">
             <strong>Mosa Music</strong> · Created by Candra.<br>
             Interface language &amp; ambient glass design inspired by <strong>Mochy Music</strong>.<br>
             Synced lyrics powered by <strong>LRCLIB</strong> · Local streaming from <code class="inline-code">music/</code>.
           </p>
+          <div class="setting-row">
+            <div class="setting-label">
+              <span>App version</span>
+              <small id="settings-version-label">Checking version...</small>
+            </div>
+            <button type="button" class="btn-surface-pill is-sm" id="settings-check-update-btn">Cek Update</button>
+          </div>
         </article>
       </div>
     </section>
@@ -887,11 +894,28 @@
     </form>
   </dialog>
 
+  <!-- Persistent Update Notification Region (Top Layer manual popover) -->
+  <div class="update-toast-region" role="region" aria-label="Notifications">
+    <div id="update-toast" class="update-toast" popover="manual" hidden>
+      <span class="update-toast-dot" aria-hidden="true"></span>
+      <div class="update-toast-copy">
+        <strong id="update-toast-title">Update baru tersedia</strong>
+        <span id="update-toast-notes">Pembaruan selesai — muat ulang untuk versi terbaru.</span>
+      </div>
+      <div class="update-toast-actions">
+        <button type="button" class="btn-accent-pill is-xs" id="update-apply-btn">Update</button>
+        <button type="button" class="update-close-btn" id="update-dismiss-btn" popovertarget="update-toast" popovertargetaction="hide" aria-label="Tutup notifikasi update">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast feedback + Screen reader live region -->
   <div class="mochy-toast" id="mochy-toast" role="status" aria-live="polite" hidden></div>
   <div id="live-status" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="audio-engine.js?v=8"></script>
-  <script src="app.js?v=8"></script>
+  <script src="audio-engine.js?v=9"></script>
+  <script src="app.js?v=9"></script>
 </body>
 </html>

@@ -16,6 +16,7 @@ const rootFiles = [
   "audio-engine.js",
   "manifest.json",
   "sw.js",
+  "version.json",
 ];
 
 for (const file of rootFiles) {

@@ -32,10 +32,29 @@ const CACHE_TTL_MS = 5 * 60 * 1000;
 const LYRICS_TTL_MS = 30 * 60 * 1000;
 const SPOTIFY_TTL_MS = 10 * 60 * 1000;
 
-function sendJson(res, status, payload) {
+const ALLOWED_CORS_ORIGINS = new Set([
+  "https://mosamusic.my.id",
+  "https://www.mosamusic.my.id",
+]);
+
+function buildCorsHeaders(req) {
+  const origin = req?.headers?.origin || "";
+  if (!ALLOWED_CORS_ORIGINS.has(origin)) return {};
+  return {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+    "Access-Control-Allow-Headers": "Range, Content-Type",
+    "Access-Control-Expose-Headers": "Content-Range, Content-Length, Accept-Ranges",
+    "Access-Control-Allow-Private-Network": "true",
+    Vary: "Origin",
+  };
+}
+
+function sendJson(res, status, payload, req = null) {
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
+    ...buildCorsHeaders(req),
   });
   res.end(JSON.stringify(payload));
 }
@@ -273,6 +292,7 @@ function serveFileWithRange(req, res, filePath, stats) {
   const ext = path.extname(filePath).toLowerCase();
   const contentType = mimeTypes[ext] || "application/octet-stream";
   const fileSize = stats.size;
+  const corsHeaders = buildCorsHeaders(req);
   const rangeHeader = req.headers.range;
 
   if (rangeHeader && /^bytes=/i.test(rangeHeader)) {
@@ -287,7 +307,7 @@ function serveFileWithRange(req, res, filePath, stats) {
       if (Number.isNaN(end) || end >= fileSize) end = fileSize - 1;
     }
     if (start < 0 || start >= fileSize || start > end) {
-      res.writeHead(416, { "Content-Range": `bytes */${fileSize}`, "Accept-Ranges": "bytes" });
+      res.writeHead(416, { "Content-Range": `bytes */${fileSize}`, "Accept-Ranges": "bytes", ...corsHeaders });
       res.end();
       return;
     }
@@ -296,6 +316,7 @@ function serveFileWithRange(req, res, filePath, stats) {
       "Content-Range": `bytes ${start}-${end}/${fileSize}`,
       "Content-Length": end - start + 1,
       "Accept-Ranges": "bytes",
+      ...corsHeaders,
     });
     if (req.method === "HEAD") { res.end(); return; }
     fs.createReadStream(filePath, { start, end }).pipe(res);
@@ -307,6 +328,7 @@ function serveFileWithRange(req, res, filePath, stats) {
     "Content-Length": fileSize,
     "Accept-Ranges": "bytes",
     "Cache-Control": "no-store",
+    ...corsHeaders,
   });
   if (req.method === "HEAD") { res.end(); return; }
   fs.createReadStream(filePath).pipe(res);
@@ -531,11 +553,40 @@ export function startEmbeddedServer({ webRoot, musicDir }) {
         }
       }
 
+      if (req.method === "OPTIONS") {
+        res.writeHead(204, buildCorsHeaders(req));
+        res.end();
+        return;
+      }
+
+      if (reqPath === "/api/version") {
+        try {
+          const parsed = JSON.parse(fs.readFileSync(path.join(webRoot, "version.json"), "utf8"));
+          return sendJson(res, 200, parsed, req);
+        } catch {
+          return sendJson(res, 200, { version: "1.0.3", buildId: "1.0.3", notes: "Mosa Music" }, req);
+        }
+      }
+
+      if (reqPath === "/api/alt-video") {
+        const title = (reqUrl.searchParams.get("title") || "").trim();
+        const artist = (reqUrl.searchParams.get("artist") || "").trim();
+        const excludeSet = new Set((reqUrl.searchParams.get("exclude") || "").split(",").map((s) => s.trim()).filter(Boolean));
+        if (!title) return sendJson(res, 400, { found: false, track: null }, req);
+        try {
+          const candidates = await searchYouTube(`${artist} ${title} lyrics`.trim(), 8);
+          const pick = candidates.find((c) => c && c.videoId && !excludeSet.has(c.videoId)) || null;
+          return sendJson(res, 200, { found: Boolean(pick), track: pick ? { ...pick, title, artist: artist || pick.artist } : null }, req);
+        } catch {
+          return sendJson(res, 200, { found: false, track: null }, req);
+        }
+      }
+
       if (reqPath === "/api/local-library") {
         const q = (reqUrl.searchParams.get("q") || "").trim().toLowerCase();
         let results = musicDir ? scanMusicDir(musicDir) : [];
         if (q) results = results.filter((t) => t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q));
-        return sendJson(res, 200, { folder: musicDir || "", count: results.length, results });
+        return sendJson(res, 200, { folder: musicDir || "", count: results.length, results }, req);
       }
 
       let decodedPath;

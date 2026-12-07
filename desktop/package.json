@@ -23,6 +23,7 @@
     },
     "files": [
       "main.js",
+      "preload.js",
       "embedded-server.mjs",
       "web-bundle/**/*"
     ],
