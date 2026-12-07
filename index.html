@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=7">
+  <link rel="stylesheet" href="styles.css?v=8">
 </head>
 <body>
   <a href="#app-main" class="skip-link visually-hidden">Skip to content</a>
@@ -397,10 +397,18 @@
     <section class="app-page" id="page-library" data-page="library" aria-label="Library" hidden>
       <div class="page-head-row">
         <h1 class="page-big-title">Library</h1>
-        <button type="button" class="btn-surface-pill" id="lib-new-playlist-btn">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-          <span>New playlist</span>
-        </button>
+        <div class="inline-actions">
+          <button type="button" class="btn-spotify-pill" id="lib-import-spotify-btn">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm4.58 14.42a.75.75 0 0 1-1.03.25c-2.82-1.72-6.37-2.11-10.55-1.16a.75.75 0 1 1-.33-1.46c4.58-1.05 8.5-.6 11.66 1.34.35.22.46.68.25 1.03zm1.22-2.72a.94.94 0 0 1-1.29.31c-3.23-1.98-8.15-2.56-11.97-1.4a.94.94 0 1 1-.55-1.8c4.36-1.32 9.78-.68 13.5 1.6.44.27.58.85.31 1.29zm.11-2.83c-3.87-2.3-10.26-2.51-13.95-1.39a1.12 1.12 0 1 1-.65-2.15c4.24-1.29 11.3-1.04 15.75 1.6a1.12 1.12 0 0 1-1.15 1.94z"/>
+            </svg>
+            <span>Import Spotify</span>
+          </button>
+          <button type="button" class="btn-surface-pill" id="lib-new-playlist-btn">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            <span>New playlist</span>
+          </button>
+        </div>
       </div>
 
       <div class="chip-row" id="library-filter-chips" role="tablist" aria-label="Library filter">
@@ -421,6 +429,7 @@
           <h2 class="sub-section-title" id="lib-songs-heading">Liked Songs</h2>
           <div class="inline-actions">
             <button type="button" class="shelf-more-btn" id="lib-play-all-btn">Play all</button>
+            <button type="button" class="shelf-more-btn is-danger" id="lib-delete-pl-btn" hidden>Delete</button>
             <button type="button" class="shelf-more-btn" id="lib-back-all-btn" hidden>Back</button>
           </div>
         </div>
@@ -800,14 +809,14 @@
   </div>
 
   <!-- ======================================================================
-       NATIVE <dialog> MODAL: NEW PLAYLIST & ADD TO PLAYLIST
+       NATIVE <dialog> MODALS: NEW PLAYLIST, ADD TO PLAYLIST & SPOTIFY IMPORT
        ====================================================================== -->
-  <dialog class="mochy-dialog" id="playlist-dialog" aria-labelledby="playlist-dialog-title">
+  <dialog class="mochy-dialog" id="playlist-dialog" closedby="any" aria-labelledby="playlist-dialog-title">
     <form method="dialog" class="dialog-body" id="playlist-dialog-form">
-      <h2 id="playlist-dialog-title">New playlist</h2>
+      <h1 class="dialog-title" id="playlist-dialog-title">New playlist</h1>
       <p class="dialog-sub" id="playlist-dialog-sub">Give your playlist a name to save tracks.</p>
       <label for="playlist-name-input" class="visually-hidden">Playlist name</label>
-      <input type="text" id="playlist-name-input" class="mochy-text-input is-full" maxlength="40" placeholder="Late Night Drives" required>
+      <input type="text" id="playlist-name-input" class="mochy-text-input is-full" maxlength="40" placeholder="Late Night Drives" autofocus required>
       <div class="dialog-actions">
         <button type="button" class="btn-glass-pill" id="playlist-dialog-cancel">Cancel</button>
         <button type="submit" class="btn-solid-white" id="playlist-dialog-submit">Create</button>
@@ -815,9 +824,9 @@
     </form>
   </dialog>
 
-  <dialog class="mochy-dialog" id="add-to-pl-dialog" aria-labelledby="add-to-pl-title">
+  <dialog class="mochy-dialog" id="add-to-pl-dialog" closedby="any" aria-labelledby="add-to-pl-title">
     <div class="dialog-body">
-      <h2 id="add-to-pl-title">Save to playlist</h2>
+      <h1 class="dialog-title" id="add-to-pl-title">Save to playlist</h1>
       <p class="dialog-sub" id="add-to-pl-track-name">Track</p>
       <div class="dialog-playlist-list" id="add-to-pl-list"></div>
       <div class="dialog-actions">
@@ -827,11 +836,61 @@
     </div>
   </dialog>
 
+  <dialog class="mochy-dialog is-spotify-dialog" id="spotify-import-dialog" closedby="any" aria-labelledby="spotify-dialog-title">
+    <form class="dialog-body" id="spotify-import-form" novalidate>
+      <div class="spotify-dialog-head">
+        <span class="spotify-icon-badge" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm4.58 14.42a.75.75 0 0 1-1.03.25c-2.82-1.72-6.37-2.11-10.55-1.16a.75.75 0 1 1-.33-1.46c4.58-1.05 8.5-.6 11.66 1.34.35.22.46.68.25 1.03zm1.22-2.72a.94.94 0 0 1-1.29.31c-3.23-1.98-8.15-2.56-11.97-1.4a.94.94 0 1 1-.55-1.8c4.36-1.32 9.78-.68 13.5 1.6.44.27.58.85.31 1.29zm.11-2.83c-3.87-2.3-10.26-2.51-13.95-1.39a1.12 1.12 0 1 1-.65-2.15c4.24-1.29 11.3-1.04 15.75 1.6a1.12 1.12 0 0 1-1.15 1.94z"/>
+          </svg>
+        </span>
+        <div>
+          <h1 class="dialog-title" id="spotify-dialog-title">Import dari Spotify</h1>
+          <p class="dialog-sub">Tempel link playlist, album, atau lagu Spotify (Public).</p>
+        </div>
+      </div>
+
+      <label for="spotify-url-input" class="visually-hidden">Link Spotify playlist</label>
+      <input
+        type="url"
+        id="spotify-url-input"
+        class="mochy-text-input is-full"
+        placeholder="https://open.spotify.com/playlist/..."
+        autocomplete="off"
+        spellcheck="false"
+        autofocus
+        required
+      >
+
+      <p class="dialog-error-msg" id="spotify-error-msg" role="alert" hidden></p>
+
+      <div class="spotify-progress-box" id="spotify-progress-box" hidden>
+        <div class="spotify-preview-card">
+          <img id="spotify-preview-cover" class="spotify-preview-cover" src="assets/icon-192.png" alt="">
+          <div class="spotify-preview-info">
+            <strong id="spotify-preview-name">Loading playlist...</strong>
+            <span id="spotify-preview-meta">Spotify</span>
+          </div>
+        </div>
+        <div class="spotify-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="spotify-progress-bar">
+          <div class="spotify-progress-fill" id="spotify-progress-fill"></div>
+        </div>
+        <p class="spotify-progress-status" id="spotify-progress-status">Membaca daftar lagu Spotify...</p>
+      </div>
+
+      <div class="dialog-actions">
+        <button type="button" class="btn-glass-pill" id="spotify-dialog-cancel">Cancel</button>
+        <button type="button" class="btn-glass-pill" id="spotify-dialog-save-now" hidden>Simpan sekarang</button>
+        <button type="submit" class="btn-spotify-solid" id="spotify-dialog-submit">Import Playlist</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Toast feedback + Screen reader live region -->
   <div class="mochy-toast" id="mochy-toast" role="status" aria-live="polite" hidden></div>
   <div id="live-status" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="audio-engine.js?v=7"></script>
-  <script src="app.js?v=7"></script>
+  <script src="audio-engine.js?v=8"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>

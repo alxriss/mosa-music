@@ -27,8 +27,10 @@ const mimeTypes = {
 
 const searchCache = new Map();
 const lyricsCache = new Map();
+const spotifyCache = new Map();
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const LYRICS_TTL_MS = 30 * 60 * 1000;
+const SPOTIFY_TTL_MS = 10 * 60 * 1000;
 
 function sendJson(res, status, payload) {
   res.writeHead(status, {
@@ -310,6 +312,166 @@ function serveFileWithRange(req, res, filePath, stats) {
   fs.createReadStream(filePath).pipe(res);
 }
 
+const ALLOWED_SPOTIFY_HOSTS = new Set([
+  "open.spotify.com",
+  "play.spotify.com",
+  "spotify.link",
+  "spoti.fi",
+  "spotify.app.link",
+  "link.tospotify.com",
+]);
+
+function cleanSpotifyText(str) {
+  return String(str || "")
+    .replace(/\u00a0/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function extractSpotifyResource(raw) {
+  const text = String(raw || "").trim();
+  if (!text) return null;
+  const uriMatch = text.match(/^spotify:(playlist|album|track):([A-Za-z0-9]{10,40})$/i);
+  if (uriMatch) return { type: uriMatch[1].toLowerCase(), id: uriMatch[2] };
+  let parsed;
+  try {
+    parsed = new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`);
+  } catch {
+    return null;
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (!ALLOWED_SPOTIFY_HOSTS.has(host)) return null;
+  const pathMatch = parsed.pathname.match(
+    /^\/(?:intl-[a-z0-9-]+\/)?(?:embed\/)?(playlist|album|track)\/([A-Za-z0-9]{10,40})(?:\/|$)/i
+  );
+  if (pathMatch) return { type: pathMatch[1].toLowerCase(), id: pathMatch[2] };
+  if (host !== "open.spotify.com" && host !== "play.spotify.com") return { shortUrl: parsed.toString() };
+  return null;
+}
+
+async function resolveSpotifyShortUrl(shortUrl) {
+  let current = shortUrl;
+  for (let hop = 0; hop < 5; hop++) {
+    const parsed = new URL(current);
+    if (!ALLOWED_SPOTIFY_HOSTS.has(parsed.hostname.toLowerCase())) return null;
+    const direct = extractSpotifyResource(current);
+    if (direct && direct.type && direct.id) return direct;
+    const resp = await fetch(current, {
+      method: "GET",
+      redirect: "manual",
+      headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" },
+      signal: AbortSignal.timeout(8000),
+    });
+    const loc = resp.headers.get("location");
+    if (loc) {
+      const nextUrl = new URL(loc, current).toString();
+      const hit = extractSpotifyResource(nextUrl);
+      if (hit && hit.type && hit.id) return hit;
+      current = nextUrl;
+      continue;
+    }
+    const html = await resp.text();
+    const linkMatch = html.match(/https:\/\/open\.spotify\.com\/(?:intl-[a-z0-9-]+\/)?(playlist|album|track)\/([A-Za-z0-9]{10,40})/i);
+    if (linkMatch) return { type: linkMatch[1].toLowerCase(), id: linkMatch[2] };
+    break;
+  }
+  return null;
+}
+
+async function fetchSpotifyCollection(rawInput) {
+  let resource = extractSpotifyResource(rawInput);
+  if (!resource) { const err = new Error("INVALID_URL"); err.code = "INVALID_URL"; throw err; }
+  if (resource.shortUrl) {
+    resource = await resolveSpotifyShortUrl(resource.shortUrl);
+    if (!resource || !resource.type || !resource.id) { const err = new Error("INVALID_URL"); err.code = "INVALID_URL"; throw err; }
+  }
+  const cacheKey = `${resource.type}:${resource.id}`;
+  const cached = spotifyCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < SPOTIFY_TTL_MS) return cached.payload;
+
+  const resp = await fetch(`https://open.spotify.com/embed/${resource.type}/${resource.id}`, {
+    headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", "Accept-Language": "en-US,en;q=0.9" },
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!resp.ok) { const err = new Error("NOT_FOUND"); err.code = "NOT_FOUND"; throw err; }
+  const html = await resp.text();
+  const nextDataMatch = html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/);
+  if (!nextDataMatch) { const err = new Error("NOT_FOUND"); err.code = "NOT_FOUND"; throw err; }
+  const parsed = JSON.parse(nextDataMatch[1]);
+  const entity = parsed?.props?.pageProps?.state?.data?.entity;
+  if (!entity || !entity.name) { const err = new Error("NOT_FOUND"); err.code = "NOT_FOUND"; throw err; }
+
+  const coverSources = entity.coverArt?.sources || entity.visualIdentity?.image || [];
+  const sortedCovers = [...coverSources].filter((s) => s && typeof s.url === "string").sort((a, b) => Number(b.width || b.maxWidth || 0) - Number(a.width || a.maxWidth || 0));
+  const cover = sortedCovers[0]?.url || "";
+
+  let tracks = [];
+  if (resource.type === "track") {
+    const artistNames = Array.isArray(entity.artists) ? entity.artists.map((a) => cleanSpotifyText(a.name)).filter(Boolean).join(", ") : cleanSpotifyText(entity.subtitle);
+    tracks = [{ spotifyUri: entity.uri || `spotify:track:${resource.id}`, title: cleanSpotifyText(entity.name), artist: artistNames || "Spotify", duration: Math.round((Number(entity.duration) || 0) / 1000) }];
+  } else if (Array.isArray(entity.trackList)) {
+    tracks = entity.trackList.map((item) => {
+      const title = cleanSpotifyText(item?.title);
+      const artist = cleanSpotifyText(item?.subtitle) || cleanSpotifyText(entity.subtitle) || "Spotify";
+      return title ? { spotifyUri: item?.uri || "", title, artist, duration: Math.round((Number(item?.duration) || 0) / 1000) } : null;
+    }).filter(Boolean);
+  }
+  if (tracks.length === 0) { const err = new Error("EMPTY_PLAYLIST"); err.code = "EMPTY_PLAYLIST"; throw err; }
+
+  const creator = cleanSpotifyText(entity.subtitle) || (Array.isArray(entity.artists) ? entity.artists.map((a) => cleanSpotifyText(a.name)).filter(Boolean).join(", ") : "Spotify");
+  const payload = { type: resource.type, id: resource.id, url: `https://open.spotify.com/${resource.type}/${resource.id}`, name: cleanSpotifyText(entity.name), creator: creator || "Spotify", cover, totalTracks: tracks.length, tracks };
+  if (spotifyCache.size > 80) { const oldest = spotifyCache.keys().next().value; if (oldest) spotifyCache.delete(oldest); }
+  spotifyCache.set(cacheKey, { ts: Date.now(), payload });
+  return payload;
+}
+
+function normalizeMatchTokens(str) {
+  return String(str || "").toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ").split(/\s+/).filter((w) => w.length >= 2);
+}
+
+async function matchSpotifyTrackToYouTube(title, artist, durationSec = 0) {
+  const cleanTitle = cleanSpotifyText(title);
+  const cleanArtist = cleanSpotifyText(artist);
+  if (!cleanTitle) return null;
+  const primaryArtist = cleanArtist.split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0].trim();
+  const baseQuery = primaryArtist ? `${primaryArtist} ${cleanTitle}` : cleanTitle;
+  let candidates = [];
+  try { candidates = await searchYouTube(`${baseQuery} official audio`, 6); } catch {}
+  if (candidates.length === 0) { try { candidates = await searchYouTube(baseQuery, 6); } catch {} }
+  if (candidates.length === 0) return null;
+
+  const titleLower = cleanTitle.toLowerCase();
+  const artistLower = primaryArtist.toLowerCase();
+  const titleTokens = normalizeMatchTokens(cleanTitle);
+  const unwantedTags = ["cover", "karaoke", "instrumental", "nightcore", "slowed", "sped up", "8d audio", "1 hour", "remix"];
+  let best = candidates[0];
+  let bestScore = -Infinity;
+  for (const cand of candidates) {
+    let score = 0;
+    const candTitle = String(cand.title || "").toLowerCase();
+    const candArtist = String(cand.artist || "").toLowerCase();
+    if (durationSec > 30 && cand.duration > 30) {
+      const diff = Math.abs(cand.duration - durationSec);
+      if (diff <= 10) score += 36;
+      else if (diff <= 25) score += 22;
+      else if (diff <= 45) score += 8;
+      else if (diff > 120) score -= 28;
+    }
+    if (candTitle.includes("official audio") || candArtist.includes(" - topic")) score += 22;
+    else if (candTitle.includes("official lyric") || candTitle.includes("official video") || candArtist.includes("vevo")) score += 14;
+    if (titleTokens.length > 0) {
+      let matched = 0;
+      for (const tok of titleTokens) if (candTitle.includes(tok)) matched += 1;
+      score += Math.round((matched / titleTokens.length) * 24);
+    }
+    if (artistLower && (candArtist.includes(artistLower) || candTitle.includes(artistLower))) score += 14;
+    for (const tag of unwantedTags) if (candTitle.includes(tag) && !titleLower.includes(tag)) score -= 32;
+    if (/\blive\b/.test(candTitle) && !/\blive\b/.test(titleLower)) score -= 14;
+    if (score > bestScore) { bestScore = score; best = cand; }
+  }
+  return { ...best, title: cleanTitle, artist: cleanArtist || best.artist, album: "Imported from Spotify", importedFrom: "spotify" };
+}
+
 export function startEmbeddedServer({ webRoot, musicDir }) {
   return new Promise((resolve, reject) => {
     const server = http.createServer(async (req, res) => {
@@ -338,6 +500,32 @@ export function startEmbeddedServer({ webRoot, musicDir }) {
           return sendJson(res, 200, await fetchLyricsFromLrclib(title, artist, duration));
         } catch {
           return sendJson(res, 200, { found: false, source: "LRCLIB", isSynced: false, lines: [] });
+        }
+      }
+
+      if (reqPath === "/api/spotify-playlist") {
+        const rawUrl = (reqUrl.searchParams.get("url") || "").trim();
+        if (!rawUrl) return sendJson(res, 400, { error: "Tempel link playlist, album, atau lagu Spotify terlebih dahulu." });
+        try {
+          return sendJson(res, 200, await fetchSpotifyCollection(rawUrl));
+        } catch (err) {
+          if (err && err.code === "INVALID_URL") return sendJson(res, 400, { error: "Link tidak dikenali. Gunakan link Spotify (contoh: https://open.spotify.com/playlist/...)." });
+          if (err && err.code === "EMPTY_PLAYLIST") return sendJson(res, 404, { error: "Playlist Spotify tersebut masih kosong." });
+          if (err && err.code === "NOT_FOUND") return sendJson(res, 404, { error: "Playlist tidak ditemukan atau masih Private. Pastikan playlist Spotify sudah diset Public." });
+          return sendJson(res, 502, { error: "Gagal mengambil data dari Spotify. Coba lagi sebentar." });
+        }
+      }
+
+      if (reqPath === "/api/match-track") {
+        const title = (reqUrl.searchParams.get("title") || "").trim();
+        const artist = (reqUrl.searchParams.get("artist") || "").trim();
+        const duration = Number(reqUrl.searchParams.get("duration")) || 0;
+        if (!title) return sendJson(res, 400, { found: false, track: null });
+        try {
+          const track = await matchSpotifyTrackToYouTube(title, artist, duration);
+          return sendJson(res, 200, { found: Boolean(track), track });
+        } catch {
+          return sendJson(res, 200, { found: false, track: null });
         }
       }
 

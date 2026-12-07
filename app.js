@@ -208,6 +208,7 @@
   const searchResultsList = document.getElementById("search-results-list");
 
   // Library Page
+  const libImportSpotifyBtn = document.getElementById("lib-import-spotify-btn");
   const libNewPlaylistBtn = document.getElementById("lib-new-playlist-btn");
   const libFilterBtns = Array.from(document.querySelectorAll("#library-filter-chips .mochy-chip"));
   const libPlaylistsSection = document.getElementById("lib-playlists-section");
@@ -215,6 +216,7 @@
   const libSongsSection = document.getElementById("lib-songs-section");
   const libSongsHeading = document.getElementById("lib-songs-heading");
   const libPlayAllBtn = document.getElementById("lib-play-all-btn");
+  const libDeletePlBtn = document.getElementById("lib-delete-pl-btn");
   const libBackAllBtn = document.getElementById("lib-back-all-btn");
   const libSongsList = document.getElementById("library-songs-list");
 
@@ -249,6 +251,20 @@
   const addToPlList = document.getElementById("add-to-pl-list");
   const addToPlNew = document.getElementById("add-to-pl-new");
   const addToPlClose = document.getElementById("add-to-pl-close");
+  const spotifyImportDialog = document.getElementById("spotify-import-dialog");
+  const spotifyImportForm = document.getElementById("spotify-import-form");
+  const spotifyUrlInput = document.getElementById("spotify-url-input");
+  const spotifyErrorMsg = document.getElementById("spotify-error-msg");
+  const spotifyProgressBox = document.getElementById("spotify-progress-box");
+  const spotifyPreviewCover = document.getElementById("spotify-preview-cover");
+  const spotifyPreviewName = document.getElementById("spotify-preview-name");
+  const spotifyPreviewMeta = document.getElementById("spotify-preview-meta");
+  const spotifyProgressBar = document.getElementById("spotify-progress-bar");
+  const spotifyProgressFill = document.getElementById("spotify-progress-fill");
+  const spotifyProgressStatus = document.getElementById("spotify-progress-status");
+  const spotifyDialogCancel = document.getElementById("spotify-dialog-cancel");
+  const spotifyDialogSaveNow = document.getElementById("spotify-dialog-save-now");
+  const spotifyDialogSubmit = document.getElementById("spotify-dialog-submit");
 
   // ========================================================================
   // RUNTIME STATE
@@ -1142,7 +1158,19 @@
       btn.type = "button";
       btn.className = "rail-circle-btn";
       btn.style.background = pl.color || PLAYLIST_GRADIENTS[i % PLAYLIST_GRADIENTS.length];
-      btn.textContent = (pl.name[0] || "P").toUpperCase();
+      if (pl.cover) {
+        const img = document.createElement("img");
+        img.src = pl.cover;
+        img.alt = "";
+        img.loading = "lazy";
+        img.onerror = () => {
+          img.remove();
+          btn.textContent = (pl.name[0] || "P").toUpperCase();
+        };
+        btn.appendChild(img);
+      } else {
+        btn.textContent = (pl.name[0] || "P").toUpperCase();
+      }
       btn.title = pl.name;
       btn.setAttribute("aria-label", `Open playlist ${pl.name}`);
       btn.addEventListener("click", () => {
@@ -1185,11 +1213,27 @@
       const card = document.createElement("button");
       card.type = "button";
       card.className = "playlist-card";
+      const bg = pl.color || PLAYLIST_GRADIENTS[i % PLAYLIST_GRADIENTS.length];
+      const initial = escapeHtml((pl.name[0] || "M").toUpperCase());
+      const badgeHtml = pl.source === "spotify"
+        ? `<span class="playlist-source-badge" title="Imported from Spotify" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm4.58 14.42a.75.75 0 0 1-1.03.25c-2.82-1.72-6.37-2.11-10.55-1.16a.75.75 0 1 1-.33-1.46c4.58-1.05 8.5-.6 11.66 1.34.35.22.46.68.25 1.03zm1.22-2.72a.94.94 0 0 1-1.29.31c-3.23-1.98-8.15-2.56-11.97-1.4a.94.94 0 1 1-.55-1.8c4.36-1.32 9.78-.68 13.5 1.6.44.27.58.85.31 1.29zm.11-2.83c-3.87-2.3-10.26-2.51-13.95-1.39a1.12 1.12 0 1 1-.65-2.15c4.24-1.29 11.3-1.04 15.75 1.6a1.12 1.12 0 0 1-1.15 1.94z"/></svg></span>`
+        : "";
+      const metaText = pl.source === "spotify" && pl.creator
+        ? `${pl.tracks.length} songs · ${pl.creator}`
+        : `${pl.tracks.length} songs`;
       card.innerHTML = `
-        <span class="playlist-art" style="background: ${pl.color || PLAYLIST_GRADIENTS[i % PLAYLIST_GRADIENTS.length]};">${escapeHtml((pl.name[0] || "M").toUpperCase())}</span>
+        <span class="playlist-art" style="background: ${bg};">${pl.cover ? `<img src="${escapeHtml(pl.cover)}" alt="" loading="lazy">` : initial}${badgeHtml}</span>
         <span class="playlist-card-name">${escapeHtml(pl.name)}</span>
-        <span class="playlist-card-meta">${pl.tracks.length} songs</span>
+        <span class="playlist-card-meta">${escapeHtml(metaText)}</span>
       `;
+      const coverImg = card.querySelector(".playlist-art img");
+      if (coverImg) {
+        coverImg.addEventListener("error", () => {
+          const artEl = coverImg.parentElement;
+          coverImg.remove();
+          if (artEl) artEl.insertAdjacentText("afterbegin", (pl.name[0] || "M").toUpperCase());
+        });
+      }
       card.addEventListener("click", () => {
         activePlaylistId = pl.id;
         renderLibraryPage();
@@ -1200,9 +1244,11 @@
     // Render song list section
     let tracksToShow = [];
     let heading = "Liked Songs";
+    let viewingCustomPl = null;
     if (activePlaylistId) {
       const pl = userState.playlists.find((p) => p.id === activePlaylistId);
       if (pl) {
+        viewingCustomPl = pl;
         heading = pl.name;
         tracksToShow = pl.tracks;
         libBackAllBtn.hidden = false;
@@ -1219,12 +1265,29 @@
       libBackAllBtn.hidden = true;
     }
 
+    if (libDeletePlBtn) {
+      libDeletePlBtn.hidden = !viewingCustomPl;
+      libDeletePlBtn.onclick = () => {
+        if (!viewingCustomPl) return;
+        const idx = userState.playlists.findIndex((p) => p.id === viewingCustomPl.id);
+        if (idx !== -1) {
+          const removedName = userState.playlists[idx].name;
+          userState.playlists.splice(idx, 1);
+          activePlaylistId = null;
+          saveState();
+          renderRailPlaylists();
+          renderLibraryPage();
+          showToast(`Deleted playlist "${removedName}"`);
+        }
+      };
+    }
+
     libSongsSection.hidden = libraryFilter === "playlists" && !activePlaylistId;
     libSongsHeading.textContent = heading;
     libSongsList.innerHTML = "";
 
     if (tracksToShow.length === 0) {
-      libSongsList.innerHTML = `<li class="empty-state-box">No tracks here yet. Tap <strong>♥</strong> on any song to build your Library.</li>`;
+      libSongsList.innerHTML = `<li class="empty-state-box">No tracks here yet. Tap <strong>♥</strong> on any song or click <strong>Import Spotify</strong> to build your Library.</li>`;
     } else {
       const frag = document.createDocumentFragment();
       tracksToShow.forEach((t) => frag.appendChild(createSongRow(t, tracksToShow)));
@@ -1941,6 +2004,262 @@
     pendingAddTrack = null;
     addToPlDialog.close();
   });
+
+  // Spotify Playlist Import Modal & Flow
+  let spotifyImportAbort = null;
+  let spotifyImporting = false;
+  let spotifyStopAndSave = false;
+
+  function setSpotifyProgress(percent, text) {
+    const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+    if (spotifyProgressFill) spotifyProgressFill.style.width = `${clamped}%`;
+    if (spotifyProgressBar) spotifyProgressBar.setAttribute("aria-valuenow", String(clamped));
+    if (spotifyProgressStatus && text) spotifyProgressStatus.textContent = text;
+  }
+
+  function resetSpotifyDialog() {
+    spotifyImporting = false;
+    spotifyStopAndSave = false;
+    if (spotifyImportAbort) {
+      spotifyImportAbort.abort();
+      spotifyImportAbort = null;
+    }
+    if (spotifyImportDialog) spotifyImportDialog.setAttribute("closedby", "any");
+    if (spotifyErrorMsg) {
+      spotifyErrorMsg.hidden = true;
+      spotifyErrorMsg.textContent = "";
+    }
+    if (spotifyProgressBox) spotifyProgressBox.hidden = true;
+    if (spotifyDialogSaveNow) {
+      spotifyDialogSaveNow.hidden = true;
+      spotifyDialogSaveNow.textContent = "Simpan sekarang";
+    }
+    if (spotifyUrlInput) spotifyUrlInput.disabled = false;
+    if (spotifyDialogSubmit) {
+      spotifyDialogSubmit.disabled = false;
+      spotifyDialogSubmit.textContent = "Import Playlist";
+    }
+    setSpotifyProgress(0, "Membaca daftar lagu Spotify...");
+  }
+
+  function openSpotifyImportModal() {
+    if (!spotifyImportDialog) return;
+    resetSpotifyDialog();
+    spotifyUrlInput.value = "";
+    spotifyImportDialog.showModal();
+    window.setTimeout(() => spotifyUrlInput.focus(), 40);
+  }
+
+  if (libImportSpotifyBtn) {
+    libImportSpotifyBtn.addEventListener("click", openSpotifyImportModal);
+  }
+
+  if (spotifyDialogCancel) {
+    spotifyDialogCancel.addEventListener("click", () => {
+      if (spotifyImportAbort) spotifyImportAbort.abort();
+      resetSpotifyDialog();
+      spotifyImportDialog.close();
+    });
+  }
+
+  if (spotifyDialogSaveNow) {
+    spotifyDialogSaveNow.addEventListener("click", () => {
+      if (!spotifyImporting) return;
+      spotifyStopAndSave = true;
+      if (spotifyImportAbort) spotifyImportAbort.abort();
+    });
+  }
+
+  if (spotifyImportDialog) {
+    spotifyImportDialog.addEventListener("cancel", (e) => {
+      if (spotifyImporting) {
+        e.preventDefault();
+        showToast("Sedang import Spotify — klik Cancel atau Simpan sekarang.");
+      }
+    });
+    spotifyImportDialog.addEventListener("close", () => {
+      spotifyImportDialog.returnValue = "";
+      if (spotifyImporting) {
+        if (spotifyImportAbort) spotifyImportAbort.abort();
+        resetSpotifyDialog();
+      }
+    });
+  }
+
+  // Light-dismiss fallback for browsers without native <dialog closedby="any"> (e.g. Safari)
+  if (!("closedBy" in HTMLDialogElement.prototype)) {
+    const isOutsideDialog = (e, dialog) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    document.querySelectorAll("dialog.mochy-dialog").forEach((dlg) => {
+      let pressedOutside = false;
+      dlg.addEventListener("pointerdown", (e) => {
+        pressedOutside = dlg.getAttribute("closedby") === "any" && isOutsideDialog(e, dlg);
+      });
+      dlg.addEventListener("pointerup", (e) => {
+        if (pressedOutside && dlg.getAttribute("closedby") === "any" && isOutsideDialog(e, dlg)) {
+          dlg.close();
+        }
+        pressedOutside = false;
+      });
+    });
+  }
+
+  if (spotifyImportForm) {
+    spotifyImportForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (spotifyImporting) return;
+
+      const rawUrl = (spotifyUrlInput.value || "").trim();
+      if (!rawUrl) {
+        spotifyErrorMsg.textContent = "Tempel link playlist, album, atau lagu Spotify terlebih dahulu.";
+        spotifyErrorMsg.hidden = false;
+        spotifyUrlInput.focus();
+        return;
+      }
+
+      spotifyImporting = true;
+      spotifyStopAndSave = false;
+      spotifyImportAbort = new AbortController();
+      const { signal } = spotifyImportAbort;
+
+      spotifyImportDialog.setAttribute("closedby", "none");
+      spotifyErrorMsg.hidden = true;
+      spotifyErrorMsg.textContent = "";
+      spotifyUrlInput.disabled = true;
+      spotifyDialogSubmit.disabled = true;
+      spotifyDialogSubmit.textContent = "Mengambil Spotify...";
+      spotifyProgressBox.hidden = false;
+      spotifyPreviewCover.src = "assets/icon-192.png";
+      spotifyPreviewName.textContent = "Menghubungi Spotify...";
+      spotifyPreviewMeta.textContent = "Mengambil metadata playlist";
+      setSpotifyProgress(6, "Membaca daftar lagu dari Spotify...");
+
+      try {
+        const res = await fetch(`/api/spotify-playlist?url=${encodeURIComponent(rawUrl)}`, { signal });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.error || "Gagal membaca link Spotify.");
+        }
+
+        const sourceTracks = Array.isArray(data.tracks) ? data.tracks : [];
+        if (sourceTracks.length === 0) {
+          throw new Error("Playlist Spotify tidak memiliki lagu yang bisa diimpor.");
+        }
+
+        if (data.cover) spotifyPreviewCover.src = data.cover;
+        spotifyPreviewName.textContent = data.name || "Spotify Playlist";
+        spotifyPreviewMeta.textContent = `${data.creator || "Spotify"} · ${sourceTracks.length} lagu`;
+        spotifyDialogSubmit.textContent = "Importing...";
+        setSpotifyProgress(10, `Mencocokkan 0 / ${sourceTracks.length} lagu...`);
+
+        const matchedByIndex = new Array(sourceTracks.length).fill(null);
+        let processed = 0;
+        let matchedCount = 0;
+        let cursor = 0;
+        const concurrency = 4;
+
+        async function worker() {
+          while (cursor < sourceTracks.length) {
+            if (signal.aborted) break;
+            const idx = cursor++;
+            const spTrack = sourceTracks[idx];
+            try {
+              const params = new URLSearchParams({
+                title: spTrack.title || "",
+                artist: spTrack.artist || "",
+                duration: String(spTrack.duration || 0),
+              });
+              const mRes = await fetch(`/api/match-track?${params.toString()}`, { signal });
+              if (mRes.ok) {
+                const mData = await mRes.json();
+                if (mData && mData.found && mData.track) {
+                  matchedByIndex[idx] = {
+                    id: mData.track.id,
+                    videoId: mData.track.videoId,
+                    title: mData.track.title,
+                    artist: mData.track.artist,
+                    album: data.name || "Imported from Spotify",
+                    mood: "Spotify",
+                    artwork: mData.track.artwork,
+                    duration: mData.track.duration,
+                    durationText: mData.track.durationText || "",
+                    type: "youtube",
+                    source: "youtube",
+                    importedFrom: "spotify",
+                  };
+                  matchedCount += 1;
+                }
+              }
+            } catch (err) {
+              if (err && err.name === "AbortError") break;
+            }
+            processed += 1;
+            const pct = 10 + (processed / sourceTracks.length) * 90;
+            setSpotifyProgress(
+              pct,
+              `Mencocokkan ${processed} / ${sourceTracks.length} · ${spTrack.title}`
+            );
+            if (matchedCount >= 1 && processed < sourceTracks.length && spotifyDialogSaveNow) {
+              spotifyDialogSaveNow.hidden = false;
+              spotifyDialogSaveNow.textContent = `Simpan (${matchedCount})`;
+            }
+          }
+        }
+
+        await Promise.all(
+          Array.from({ length: Math.min(concurrency, sourceTracks.length) }, () => worker())
+        );
+
+        if (signal.aborted && !spotifyStopAndSave) {
+          return;
+        }
+
+        const seenIds = new Set();
+        const finalTracks = [];
+        for (const t of matchedByIndex) {
+          if (t && t.id && !seenIds.has(t.id)) {
+            seenIds.add(t.id);
+            finalTracks.push(t);
+          }
+        }
+
+        if (finalTracks.length === 0) {
+          throw new Error("Belum ada lagu yang berhasil dicocokkan. Coba link playlist Spotify lain.");
+        }
+
+        const pl = {
+          id: `pl-sp-${Date.now()}`,
+          name: (data.name || "Spotify Playlist").slice(0, 60),
+          creator: data.creator || "Spotify",
+          cover: data.cover || "",
+          source: "spotify",
+          sourceUrl: data.url || rawUrl,
+          color: "linear-gradient(135deg, #1db954, #0f3d21)",
+          tracks: finalTracks,
+        };
+
+        userState.playlists.unshift(pl);
+        saveState();
+        activePlaylistId = pl.id;
+        libraryFilter = "playlists";
+        renderRailPlaylists();
+        renderLibraryPage();
+        resetSpotifyDialog();
+        spotifyImportDialog.close();
+        showToast(`Imported "${pl.name}" (${finalTracks.length} lagu dari Spotify)`);
+      } catch (err) {
+        if (err && err.name === "AbortError" && !spotifyStopAndSave) {
+          return;
+        }
+        const msg = err?.message || "Gagal mengimpor playlist Spotify.";
+        resetSpotifyDialog();
+        spotifyErrorMsg.textContent = msg;
+        spotifyErrorMsg.hidden = false;
+      }
+    });
+  }
 
   // Local / PC Music
   localPlusBtn.addEventListener("click", (e) => {
