@@ -107,7 +107,7 @@ async function fetchLyricsFromLrclib(title, artist, durationSec = 0) {
 
   const headers = {
     Accept: "application/json",
-    "User-Agent": "MosaMusic/1.0 (https://mosaekstraktor.biz.id)",
+    "User-Agent": "MosaMusic/1.0 (https://mosamusic.my.id)",
   };
 
   let best = null;

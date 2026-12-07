@@ -148,7 +148,7 @@ jobs:
             - **Android (`.apk`)**: `MosaMusic-*-android.apk` — install langsung di HP Android
             - **Windows Installer (`.exe`)**: `MosaMusic-*-win64-Setup.exe` — installer desktop Windows 10/11
             - **Windows Portable (`.exe`)**: `MosaMusic-*-win64-Portable.exe` — langsung buka tanpa install
-            - **iPhone / iPad**: Buka https://mosaekstraktor.biz.id di Safari → **Share (`⬆`)** → **Add to Home Screen**
+            - **iPhone / iPad**: Buka https://mosamusic.my.id di Safari → **Share (`⬆`)** → **Add to Home Screen**
 
             > *Windows SmartScreen / Android Play Protect mungkin menampilkan peringatan karena aplikasi open-source belum memakai sertifikat berbayar — pilih **More info → Run anyway** / **Install anyway**.*
           files: release-assets/*

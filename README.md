@@ -14,8 +14,8 @@
     <a href="https://github.com/alxriss/mosa-music/releases">
       <img src="https://img.shields.io/github/downloads/alxriss/mosa-music/total?style=for-the-badge&color=2c2c2c&labelColor=1d1d20" alt="Downloads"/>
     </a>
-    <a href="https://mosaekstraktor.biz.id">
-      <img src="https://img.shields.io/badge/Web_App-mosaekstraktor.biz.id-ff5c8a?style=for-the-badge&labelColor=1d1d20" alt="Web App"/>
+    <a href="https://mosamusic.my.id">
+      <img src="https://img.shields.io/badge/Web_App-mosamusic.my.id-ff5c8a?style=for-the-badge&labelColor=1d1d20" alt="Web App"/>
     </a>
   </p>
 
@@ -32,7 +32,7 @@ Open the **[Latest Release](https://github.com/alxriss/mosa-music/releases/lates
 | **Android** | `MosaMusic-<version>-android.apk` | Install directly on Android 7.0+ |
 | **Windows 10 / 11 (Installer)** | `MosaMusic-<version>-win64-Setup.exe` | Full standalone desktop app (creates shortcut) |
 | **Windows 10 / 11 (Portable)** | `MosaMusic-<version>-win64-Portable.exe` | Run immediately without installing |
-| **iPhone / iPad (iOS)** | [mosaekstraktor.biz.id](https://mosaekstraktor.biz.id) | Open in Safari → **Share** → **Add to Home Screen** |
+| **iPhone / iPad (iOS)** | [mosamusic.my.id](https://mosamusic.my.id) | Open in Safari → **Share** → **Add to Home Screen** |
 
 > **Tip:** Because Mosa Music is a free community app without paid signing certificates, Windows SmartScreen may show *"Windows protected your PC"* — click **More info** → **Run anyway**. On Android, allow *"Install unknown apps"* for your browser/file manager.
 

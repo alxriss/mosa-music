@@ -29,7 +29,7 @@ class MainActivity : AppCompatActivity() {
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
 
-    private val appUrl = "https://mosaekstraktor.biz.id/"
+    private val appUrl = "https://mosamusic.my.id/"
 
     private val filePickerLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -99,8 +99,8 @@ class MainActivity : AppCompatActivity() {
                 ): Boolean {
                     val uri = request?.url ?: return false
                     val host = uri.host?.lowercase() ?: ""
-                    if (host == "mosaekstraktor.biz.id" ||
-                        host == "www.mosaekstraktor.biz.id" ||
+                    if (host == "mosamusic.my.id" ||
+                        host == "www.mosamusic.my.id" ||
                         host.endsWith("youtube.com") ||
                         host.endsWith("youtu.be") ||
                         host.endsWith("googlevideo.com") ||
