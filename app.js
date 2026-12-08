@@ -329,13 +329,13 @@
   // ========================================================================
 
   const MOODS = [
-    { label: "Indo Indie", sub: "Tulus · Bernadya · Hindia", color: "#ff5c8a", query: "Tulus Bernadya Hindia official lyric video" },
-    { label: "After Hours", sub: "The Weeknd · Midnight Synth", color: "#6366f1", query: "The Weeknd official audio" },
-    { label: "Late Night", sub: "Laufey · Jazz & Bossa", color: "#a855f7", query: "Laufey official audio" },
-    { label: "Acoustic", sub: "Nadin Amizah · Warm Strings", color: "#f59e0b", query: "Nadin Amizah official lyric video" },
-    { label: "R&B & Soul", sub: "Frank Ocean · SZA · Daniel Caesar", color: "#ec4899", query: "Frank Ocean SZA official audio" },
-    { label: "Global Pop", sub: "Billie Eilish · Sabrina · Ariana", color: "#38bdf8", query: "Billie Eilish official audio" },
-    { label: "Lo-Fi Chill", sub: "Study · Focus · Rainy Night", color: "#22c55e", query: "lofi chill beats music" },
+    { label: "Indo Indie", sub: "Tulus · Bernadya · Hindia", color: "#ff5c8a", query: "Tulus Bernadya Hindia" },
+    { label: "After Hours", sub: "The Weeknd · Midnight Synth", color: "#6366f1", query: "The Weeknd" },
+    { label: "Late Night", sub: "Laufey · Jazz & Bossa", color: "#a855f7", query: "Laufey" },
+    { label: "Acoustic", sub: "Nadin Amizah · Warm Strings", color: "#f59e0b", query: "Nadin Amizah" },
+    { label: "R&B & Soul", sub: "Frank Ocean · SZA · Daniel Caesar", color: "#ec4899", query: "Frank Ocean SZA" },
+    { label: "Global Pop", sub: "Billie Eilish · Sabrina · Ariana", color: "#38bdf8", query: "Billie Eilish" },
+    { label: "Lo-Fi Chill", sub: "Study · Focus · Rainy Night", color: "#22c55e", query: "lofi chill beats" },
     { label: "Local Music", sub: "PC music/ folder & phone", color: "#14b8a6", local: true },
   ];
 
@@ -976,9 +976,9 @@
     railProfileInitial.textContent = (userState.profileName[0] || "M").toUpperCase();
 
     const [globalRes, indoRes, chillRes] = await Promise.allSettled([
-      fetch("/api/youtube-search?q=" + encodeURIComponent("The Weeknd Laufey Billie Eilish official audio") + "&limit=12").then((r) => r.json()),
-      fetch("/api/youtube-search?q=" + encodeURIComponent("Tulus Bernadya Hindia official lyric video") + "&limit=12").then((r) => r.json()),
-      fetch("/api/youtube-search?q=" + encodeURIComponent("Nadin Amizah Frank Ocean acoustic official") + "&limit=12").then((r) => r.json()),
+      fetch("/api/youtube-search?q=" + encodeURIComponent("The Weeknd Billie Eilish") + "&limit=12").then((r) => r.json()),
+      fetch("/api/youtube-search?q=" + encodeURIComponent("Tulus Hindia Bernadya") + "&limit=12").then((r) => r.json()),
+      fetch("/api/youtube-search?q=" + encodeURIComponent("Nadin Amizah Frank Ocean") + "&limit=12").then((r) => r.json()),
       refreshPcLibrary(),
     ]);
 
@@ -1077,8 +1077,8 @@
       searchStatusLine.textContent = "Filtering your PC music/ folder & local phone audio.";
       searchInput.placeholder = "Filter local music...";
     } else {
-      searchStatusLine.textContent = "Browse moods or type any song or artist to play.";
-      searchInput.placeholder = "Songs, artists, moods...";
+      searchStatusLine.textContent = "YouTube Music · Cari judul lagu, artis, atau album.";
+      searchInput.placeholder = "Cari lagu, artis, atau album di YouTube Music...";
     }
 
     if (!silent) {

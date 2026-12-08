@@ -1,6 +1,6 @@
 {
-  "version": "1.0.3",
-  "buildId": "20261207-2105",
-  "notes": "Perbaikan pemutar lagu (bebas error embed) & notifikasi update otomatis",
-  "updatedAt": "2026-12-07T21:05:00+07:00"
+  "version": "1.0.4",
+  "buildId": "20261208-1635",
+  "notes": "Pencarian kini khusus YouTube Music (bebas video bola/non-musik) + cover album HD",
+  "updatedAt": "2026-12-08T16:35:00+07:00"
 }
