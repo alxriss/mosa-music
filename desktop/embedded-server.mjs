@@ -597,8 +597,30 @@ export function startEmbeddedServer({ webRoot, musicDir }) {
           const parsed = JSON.parse(fs.readFileSync(path.join(webRoot, "version.json"), "utf8"));
           return sendJson(res, 200, parsed, req);
         } catch {
-          return sendJson(res, 200, { version: "1.0.3", buildId: "1.0.3", notes: "Mosa Music" }, req);
+          return sendJson(res, 200, { version: "1.0.5", buildId: "1.0.5", notes: "Mosa Music" }, req);
         }
+      }
+
+      if (reqPath === "/api/track-info") {
+        const videoId = (reqUrl.searchParams.get("v") || "").trim();
+        if (!/^[A-Za-z0-9_-]{8,15}$/.test(videoId)) return sendJson(res, 400, { found: false, track: null }, req);
+        return sendJson(res, 200, {
+          found: true,
+          track: {
+            id: `yt-${videoId}`,
+            videoId,
+            title: "Shared Track",
+            artist: "YouTube Music",
+            album: "Shared from Discord",
+            mood: "Song",
+            artwork: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+            duration: 210,
+            durationText: "3:30",
+            type: "youtube",
+            source: "youtube",
+            catalog: "ytmusic",
+          },
+        }, req);
       }
 
       if (reqPath === "/api/alt-video") {

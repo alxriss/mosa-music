@@ -247,6 +247,19 @@
   const updateToastNotes = document.getElementById("update-toast-notes");
   const updateApplyBtn = document.getElementById("update-apply-btn");
   const updateDismissBtn = document.getElementById("update-dismiss-btn");
+  const discordStatusBadge = document.getElementById("discord-status-badge");
+  const discordStatusDesc = document.getElementById("discord-status-desc");
+  const discordPvArt = document.getElementById("discord-pv-art");
+  const discordPvTitle = document.getElementById("discord-pv-title");
+  const discordPvArtist = document.getElementById("discord-pv-artist");
+  const discordPvCur = document.getElementById("discord-pv-cur");
+  const discordPvDur = document.getElementById("discord-pv-dur");
+  const discordPvFill = document.getElementById("discord-pv-fill");
+  const settingDiscordEnabled = document.getElementById("setting-discord-enabled");
+  const settingDiscordPaused = document.getElementById("setting-discord-paused");
+  const discordDisplayChips = Array.from(document.querySelectorAll("#discord-display-chips .mochy-chip"));
+  const settingDiscordClientId = document.getElementById("setting-discord-client-id");
+  const settingDiscordSave = document.getElementById("setting-discord-save");
 
   // Dialogs
   const playlistDialog = document.getElementById("playlist-dialog");
@@ -1596,6 +1609,9 @@
       el.classList.toggle("is-active", Boolean(active));
       el.classList.toggle("is-playing-card", Boolean(active));
     });
+
+    pushDiscordPlayback(false);
+    updateDiscordPreviewCard();
   }
 
   // ========================================================================
@@ -1789,6 +1805,7 @@
     const rect = pillSeekHit.getBoundingClientRect();
     const ratio = (e.clientX - rect.left) / Math.max(1, rect.width);
     engine.seek(ratio);
+    window.setTimeout(() => pushDiscordPlayback(true), 200);
   });
 
   // Desktop Side Pane
@@ -1883,6 +1900,7 @@
   fpSeekSlider.addEventListener("change", () => {
     engine.seek(Number(fpSeekSlider.value) / 1000);
     isSeekingFp = false;
+    window.setTimeout(() => pushDiscordPlayback(true), 200);
   });
 
   // Home Hero & Shelves
@@ -2436,6 +2454,10 @@
       updateActiveLyricLine(info.current, false);
     }
 
+    if (activeTab === "settings") {
+      updateDiscordPreviewProgress(info);
+    }
+
     window.requestAnimationFrame(tickLoop);
   }
 
@@ -2587,6 +2609,161 @@
   }
 
   // ========================================================================
+  // 15. DISCORD RICH PRESENCE (SPOTIFY-STYLE LISTENING CARD) & DEEP LINKS
+  // ========================================================================
+
+  function formatMmSsPadded(sec) {
+    if (!Number.isFinite(sec) || sec < 0) return "00:00";
+    const s = Math.floor(sec);
+    const m = Math.floor(s / 60);
+    return `${String(m).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+  }
+
+  function updateDiscordPreviewProgress(info) {
+    if (!discordPvCur || !discordPvDur || !discordPvFill) return;
+    discordPvCur.textContent = formatMmSsPadded(info.current);
+    discordPvDur.textContent = formatMmSsPadded(info.duration);
+    discordPvFill.style.width = `${Math.max(0, Math.min(100, info.ratio * 100)).toFixed(1)}%`;
+  }
+
+  function updateDiscordPreviewCard() {
+    const track = engine.currentTrack;
+    if (!track || !discordPvTitle) return;
+    discordPvTitle.textContent = track.title || "Mosa Music";
+    discordPvArtist.textContent = track.artist || "Mosa Music";
+    if (discordPvArt) discordPvArt.src = getTrackArt(track);
+    updateDiscordPreviewProgress(engine.getTimeInfo());
+  }
+
+  function pushDiscordPlayback(force = false) {
+    const bridge = window.MOSA_DESKTOP?.discord;
+    if (!bridge || typeof bridge.updatePlayback !== "function") return;
+    const track = engine.currentTrack;
+    if (!track) return;
+    const info = engine.getTimeInfo();
+    bridge.updatePlayback({
+      id: track.id,
+      videoId: track.videoId || "",
+      title: track.title || "Mosa Music",
+      artist: track.artist || "Mosa Music",
+      album: track.album || "Mosa Music",
+      artwork: track.artwork || "",
+      isPlaying: Boolean(engine.isPlaying),
+      current: info.current,
+      duration: info.duration || track.duration || 0,
+      force: Boolean(force),
+    });
+  }
+
+  function renderDiscordStatus(st) {
+    if (!discordStatusBadge || !st) return;
+    discordStatusBadge.classList.remove("is-connected", "is-warn");
+    if (st.state === "connected") {
+      discordStatusBadge.classList.add("is-connected");
+      const name = st.user?.global_name || st.user?.username || "Connected";
+      discordStatusBadge.textContent = `Connected · ${name}`;
+    } else if (st.state === "needs_client_id") {
+      discordStatusBadge.classList.add("is-warn");
+      discordStatusBadge.textContent = "Perlu App ID";
+    } else if (st.state === "disabled") {
+      discordStatusBadge.textContent = "Off";
+    } else {
+      discordStatusBadge.classList.add("is-warn");
+      discordStatusBadge.textContent = "Waiting Discord";
+    }
+    if (discordStatusDesc && st.message) {
+      discordStatusDesc.textContent = st.message;
+    }
+    if (settingDiscordEnabled) settingDiscordEnabled.checked = Boolean(st.enabled);
+    if (settingDiscordPaused) settingDiscordPaused.checked = Boolean(st.showWhenPaused);
+    if (settingDiscordClientId && document.activeElement !== settingDiscordClientId) {
+      settingDiscordClientId.value = st.clientId || "";
+    }
+    discordDisplayChips.forEach((b) => {
+      b.classList.toggle("is-active", Number(b.dataset.discordDisplay) === Number(st.displayType || 0));
+    });
+  }
+
+  function initDiscordPresence() {
+    updateDiscordPreviewCard();
+    const bridge = window.MOSA_DESKTOP?.discord;
+    if (!bridge) {
+      if (discordStatusBadge) discordStatusBadge.textContent = "Desktop App";
+      if (settingDiscordEnabled) settingDiscordEnabled.disabled = true;
+      if (settingDiscordPaused) settingDiscordPaused.disabled = true;
+      if (settingDiscordClientId) settingDiscordClientId.disabled = true;
+      if (settingDiscordSave) settingDiscordSave.disabled = true;
+      discordDisplayChips.forEach((b) => { b.disabled = true; });
+      return;
+    }
+
+    bridge.getStatus().then(renderDiscordStatus).catch(() => {});
+    bridge.onStatus(renderDiscordStatus);
+
+    if (settingDiscordEnabled) {
+      settingDiscordEnabled.addEventListener("change", () => {
+        bridge.setConfig({ enabled: settingDiscordEnabled.checked }).then(renderDiscordStatus).catch(() => {});
+      });
+    }
+    if (settingDiscordPaused) {
+      settingDiscordPaused.addEventListener("change", () => {
+        bridge.setConfig({ showWhenPaused: settingDiscordPaused.checked }).then(renderDiscordStatus).catch(() => {});
+      });
+    }
+    discordDisplayChips.forEach((b) => {
+      b.addEventListener("click", () => {
+        const displayType = Number(b.dataset.discordDisplay) || 0;
+        bridge.setConfig({ displayType }).then(renderDiscordStatus).catch(() => {});
+      });
+    });
+    if (settingDiscordSave && settingDiscordClientId) {
+      const saveId = () => {
+        const cleanId = settingDiscordClientId.value.replace(/\D/g, "").trim();
+        if (cleanId && !/^\d{17,22}$/.test(cleanId)) {
+          showToast("Application ID Discord harus berupa 17–22 digit angka.");
+          return;
+        }
+        bridge.setConfig({ clientId: cleanId, enabled: true }).then((st) => {
+          renderDiscordStatus(st);
+          showToast(cleanId ? "Discord Application ID disimpan — menyambungkan ke Discord..." : "Discord Application ID dikosongkan");
+        }).catch(() => {});
+      };
+      settingDiscordSave.addEventListener("click", saveId);
+      settingDiscordClientId.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          saveId();
+        }
+      });
+    }
+
+    window.setInterval(() => {
+      if (engine.isPlaying) pushDiscordPlayback(false);
+    }, 12000);
+  }
+
+  async function handleIncomingDeepLink() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const vid = (params.get("play") || "").trim();
+      if (!/^[A-Za-z0-9_-]{8,15}$/.test(vid)) return;
+      const res = await fetch(`/api/track-info?v=${encodeURIComponent(vid)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && data.found && data.track) {
+        engine.saveToQueue(data.track);
+        engine.playTrackFromList(data.track, engine.savedQueue, true);
+        recordHistory(data.track);
+        syncPlaybackUI();
+        showToast(`Memutar "${data.track.title}" dari link Discord`);
+      }
+      if (window.history && window.history.replaceState) {
+        window.history.replaceState({}, document.title, window.location.pathname);
+      }
+    } catch {}
+  }
+
+  // ========================================================================
   // BOOT
   // ========================================================================
 
@@ -2600,7 +2777,9 @@
   syncPlaybackUI();
   initPwaSupport();
   initLiveUpdateWatcher();
+  initDiscordPresence();
   loadHomeFeeds();
+  handleIncomingDeepLink();
 
   // Gentle Hero auto-turn every 11s when on Home & Gacha not spinning
   heroAutoTimer = window.setInterval(() => {

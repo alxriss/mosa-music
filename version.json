@@ -1,6 +1,6 @@
 {
-  "version": "1.0.4",
-  "buildId": "20261208-1635",
-  "notes": "Pencarian kini khusus YouTube Music (bebas video bola/non-musik) + cover album HD",
-  "updatedAt": "2026-12-08T16:35:00+07:00"
+  "version": "1.0.5",
+  "buildId": "20261209-2320",
+  "notes": "Discord Rich Presence gaya Spotify (Listening + cover album + progress bar + tombol dengar)",
+  "updatedAt": "2026-12-09T23:20:00+07:00"
 }

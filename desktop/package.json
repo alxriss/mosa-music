@@ -24,6 +24,7 @@
     "files": [
       "main.js",
       "preload.js",
+      "discord-rpc.js",
       "embedded-server.mjs",
       "web-bundle/**/*"
     ],

@@ -956,18 +956,68 @@ function handleApiVersion(res) {
     const raw = fs.readFileSync(versionPath, "utf8");
     const parsed = JSON.parse(raw);
     sendJson(res, 200, {
-      version: String(parsed.version || "1.0.3"),
-      buildId: String(parsed.buildId || "1.0.3"),
+      version: String(parsed.version || "1.0.5"),
+      buildId: String(parsed.buildId || "1.0.5"),
       notes: String(parsed.notes || "Pembaruan Mosa Music tersedia"),
       updatedAt: String(parsed.updatedAt || ""),
     });
   } catch {
     sendJson(res, 200, {
-      version: "1.0.3",
-      buildId: "1.0.3",
+      version: "1.0.5",
+      buildId: "1.0.5",
       notes: "Mosa Music",
       updatedAt: "",
     });
+  }
+}
+
+async function handleApiTrackInfo(reqUrl, res) {
+  const videoId = (reqUrl.searchParams.get("v") || "").trim();
+  if (!/^[A-Za-z0-9_-]{8,15}$/.test(videoId)) {
+    sendJson(res, 400, { found: false, track: null });
+    return;
+  }
+  try {
+    const oe = await fetch(
+      `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}&format=json`,
+      { signal: AbortSignal.timeout(7000) }
+    );
+    let title = "";
+    let artist = "YouTube Music";
+    if (oe.ok) {
+      const d = await oe.json();
+      title = cleanSpotifyText(d.title || "");
+      artist = cleanSpotifyText(String(d.author_name || "").replace(/\s*-\s*Topic$/i, "")) || "YouTube Music";
+    }
+    if (title) {
+      try {
+        const ytmHits = await searchYouTube(`${artist} ${title}`, 5, "songs");
+        const exact = ytmHits.find((t) => t.videoId === videoId);
+        if (exact) {
+          sendJson(res, 200, { found: true, track: exact });
+          return;
+        }
+      } catch {}
+    }
+    sendJson(res, 200, {
+      found: true,
+      track: {
+        id: `yt-${videoId}`,
+        videoId,
+        title: title || "Shared Track",
+        artist,
+        album: "Shared from Discord",
+        mood: "Song",
+        artwork: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+        duration: 210,
+        durationText: "3:30",
+        type: "youtube",
+        source: "youtube",
+        catalog: "ytmusic",
+      },
+    });
+  } catch {
+    sendJson(res, 200, { found: false, track: null });
   }
 }
 
@@ -1103,6 +1153,11 @@ const server = http.createServer((req, res) => {
 
   if (reqPath === "/api/version") {
     handleApiVersion(res);
+    return;
+  }
+
+  if (reqPath === "/api/track-info") {
+    handleApiTrackInfo(reqUrl, res);
     return;
   }
 
