@@ -259,7 +259,9 @@
   const settingDiscordPaused = document.getElementById("setting-discord-paused");
   const discordDisplayChips = Array.from(document.querySelectorAll("#discord-display-chips .mochy-chip"));
   const settingDiscordClientId = document.getElementById("setting-discord-client-id");
+  const settingDiscordPaste = document.getElementById("setting-discord-paste");
   const settingDiscordSave = document.getElementById("setting-discord-save");
+  const discordUpgradeRow = document.getElementById("discord-upgrade-row");
 
   // Dialogs
   const playlistDialog = document.getElementById("playlist-dialog");
@@ -2688,17 +2690,53 @@
     updateDiscordPreviewCard();
     const bridge = window.MOSA_DESKTOP?.discord;
     if (!bridge) {
-      if (discordStatusBadge) discordStatusBadge.textContent = "Desktop App";
+      const isOldDesktop = Boolean(window.MOSA_DESKTOP?.isDesktop);
+      if (discordStatusBadge) {
+        discordStatusBadge.classList.add("is-warn");
+        discordStatusBadge.textContent = isOldDesktop
+          ? `Perlu EXE v1.0.5 (sekarang v${window.MOSA_DESKTOP?.appVersion || "1.0.3"})`
+          : "Khusus Desktop EXE v1.0.5";
+      }
+      if (discordStatusDesc) {
+        discordStatusDesc.textContent = isOldDesktop
+          ? `Aplikasi Windows kamu masih v${window.MOSA_DESKTOP?.appVersion || "1.0.3"} (belum punya modul Discord RPC). Tutup aplikasi lalu install Mosa Music Desktop v1.0.5 di bawah ini — semua playlist tetap aman.`
+          : "Discord Rich Presence berjalan melalui aplikasi Desktop Windows (v1.0.5+). Install Mosa Music Desktop untuk menampilkan Listening Card di Discord.";
+      }
+      if (discordUpgradeRow) discordUpgradeRow.hidden = false;
       if (settingDiscordEnabled) settingDiscordEnabled.disabled = true;
       if (settingDiscordPaused) settingDiscordPaused.disabled = true;
-      if (settingDiscordClientId) settingDiscordClientId.disabled = true;
+      if (settingDiscordClientId) {
+        settingDiscordClientId.disabled = true;
+        settingDiscordClientId.placeholder = "Install Mosa Music Desktop v1.0.5 dulu untuk mengisi ID...";
+      }
+      if (settingDiscordPaste) settingDiscordPaste.disabled = true;
       if (settingDiscordSave) settingDiscordSave.disabled = true;
       discordDisplayChips.forEach((b) => { b.disabled = true; });
       return;
     }
 
+    if (discordUpgradeRow) discordUpgradeRow.hidden = true;
     bridge.getStatus().then(renderDiscordStatus).catch(() => {});
     bridge.onStatus(renderDiscordStatus);
+
+    if (settingDiscordPaste && settingDiscordClientId) {
+      settingDiscordPaste.addEventListener("click", async () => {
+        try {
+          const text = await navigator.clipboard.readText();
+          const digits = String(text || "").replace(/\D/g, "").slice(0, 22);
+          if (!digits) {
+            showToast("Clipboard tidak berisi angka Application ID Discord.");
+            return;
+          }
+          settingDiscordClientId.value = digits;
+          settingDiscordClientId.focus();
+          showToast("Application ID ditempel — klik Simpan untuk menyambungkan.");
+        } catch {
+          settingDiscordClientId.focus();
+          showToast("Tekan Ctrl+V untuk menempel Application ID.");
+        }
+      });
+    }
 
     if (settingDiscordEnabled) {
       settingDiscordEnabled.addEventListener("change", () => {

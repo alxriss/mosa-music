@@ -1,4 +1,4 @@
-const { app, BrowserWindow, shell, session, ipcMain } = require("electron");
+const { app, BrowserWindow, shell, session, ipcMain, Menu } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const { DiscordPresenceManager } = require("./discord-rpc.js");
@@ -109,6 +109,20 @@ async function createWindow() {
         `--mosa-app-version=${app.getVersion()}`,
       ],
     },
+  });
+
+  mainWindow.webContents.on("context-menu", (_event, params) => {
+    if (params.isEditable) {
+      Menu.buildFromTemplate([
+        { role: "cut", label: "Cut" },
+        { role: "copy", label: "Copy" },
+        { role: "paste", label: "Paste" },
+        { type: "separator" },
+        { role: "selectAll", label: "Select All" },
+      ]).popup({ window: mainWindow });
+    } else if (params.selectionText) {
+      Menu.buildFromTemplate([{ role: "copy", label: "Copy" }]).popup({ window: mainWindow });
+    }
   });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
