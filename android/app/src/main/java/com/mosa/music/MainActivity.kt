@@ -1,13 +1,18 @@
 package com.mosa.music
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -19,17 +24,28 @@ import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var rootLayout: FrameLayout
-    private lateinit var webView: WebView
+    private lateinit var webView: BackgroundWebView
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
 
+    @Volatile
+    private var isMusicPlaying = false
+
+    @Volatile
+    private var mediaServiceStarted = false
+
     private val appUrl = "https://mosamusic.my.id/"
+
+    private val notifPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ -> }
 
     private val filePickerLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -55,6 +71,56 @@ class MainActivity : AppCompatActivity() {
         callback.onReceiveValue(if (uris.isNotEmpty()) uris.toTypedArray() else null)
     }
 
+    inner class AndroidMediaBridge {
+        @JavascriptInterface
+        fun updatePlayback(
+            title: String?,
+            artist: String?,
+            album: String?,
+            artwork: String?,
+            playing: Boolean,
+            durationSec: Int,
+            currentSec: Int
+        ) {
+            isMusicPlaying = playing
+            runOnUiThread {
+                webView.keepAwakeInBackground = playing
+                val intent = Intent(this@MainActivity, MediaPlaybackService::class.java).apply {
+                    action = MediaPlaybackService.ACTION_UPDATE
+                    putExtra(MediaPlaybackService.EXTRA_TITLE, title ?: "Mosa Music")
+                    putExtra(MediaPlaybackService.EXTRA_ARTIST, artist ?: "Mosa Music")
+                    putExtra(MediaPlaybackService.EXTRA_ALBUM, album ?: "Mosa Music")
+                    putExtra(MediaPlaybackService.EXTRA_ARTWORK, artwork ?: "")
+                    putExtra(MediaPlaybackService.EXTRA_PLAYING, playing)
+                    putExtra(MediaPlaybackService.EXTRA_DURATION_MS, (durationSec.coerceAtLeast(0)) * 1000L)
+                    putExtra(MediaPlaybackService.EXTRA_POSITION_MS, (currentSec.coerceAtLeast(0)) * 1000L)
+                }
+                try {
+                    if (playing) {
+                        mediaServiceStarted = true
+                        ContextCompat.startForegroundService(this@MainActivity, intent)
+                    } else if (mediaServiceStarted) {
+                        startService(intent)
+                    }
+                } catch (_: Exception) {}
+            }
+        }
+
+        @JavascriptInterface
+        fun stopPlaybackService() {
+            isMusicPlaying = false
+            runOnUiThread {
+                webView.keepAwakeInBackground = false
+                try {
+                    val intent = Intent(this@MainActivity, MediaPlaybackService::class.java).apply {
+                        action = MediaPlaybackService.ACTION_STOP
+                    }
+                    startService(intent)
+                } catch (_: Exception) {}
+            }
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -66,6 +132,8 @@ class MainActivity : AppCompatActivity() {
             isAppearanceLightNavigationBars = false
         }
 
+        requestNotificationPermissionIfNeeded()
+
         rootLayout = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
             layoutParams = ViewGroup.LayoutParams(
@@ -74,7 +142,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        webView = WebView(this).apply {
+        webView = BackgroundWebView(this).apply {
             setBackgroundColor(Color.BLACK)
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -91,6 +159,10 @@ class MainActivity : AppCompatActivity() {
                 loadWithOverviewMode = true
                 cacheMode = WebSettings.LOAD_NO_CACHE
             }
+
+            CookieManager.getInstance().setAcceptCookie(true)
+            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+            addJavascriptInterface(AndroidMediaBridge(), "MosaAndroid")
 
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(
@@ -177,6 +249,19 @@ class MainActivity : AppCompatActivity() {
         rootLayout.addView(webView)
         setContentView(rootLayout)
 
+        MediaPlaybackService.actionListener = { action ->
+            val safeAction = when (action) {
+                "play", "pause", "toggle", "next", "prev" -> action
+                else -> "toggle"
+            }
+            runOnUiThread {
+                webView.evaluateJavascript(
+                    "if (typeof window.__mosaAndroidMediaAction === 'function') { window.__mosaAndroidMediaAction('$safeAction'); }",
+                    null
+                )
+            }
+        }
+
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (customView != null) {
@@ -187,8 +272,12 @@ class MainActivity : AppCompatActivity() {
                     webView.goBack()
                     return
                 }
-                isEnabled = false
-                onBackPressedDispatcher.onBackPressed()
+                // Keep app & music alive in background instead of destroying WebView on Back
+                if (isMusicPlaying) {
+                    moveTaskToBack(true)
+                    return
+                }
+                moveTaskToBack(true)
             }
         })
 
@@ -200,12 +289,39 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        webView.onResume()
+        webView.resumeTimers()
+    }
+
+    override fun onPause() {
+        // Deliberately do NOT call webView.onPause() / pauseTimers() so audio keeps playing
+        // smoothly in the background when switching to WhatsApp or locking the screen.
+        super.onPause()
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         webView.saveState(outState)
     }
 
     override fun onDestroy() {
+        MediaPlaybackService.actionListener = null
+        try {
+            stopService(Intent(this, MediaPlaybackService::class.java))
+        } catch (_: Exception) {}
+        webView.keepAwakeInBackground = false
         webView.destroy()
         super.onDestroy()
     }

@@ -153,6 +153,48 @@ body.is-ambient-off .ambient-canvas {
    DESKTOP CORNER NAV & FLOATING GLASS SIDEBAR RAIL (rail.rs)
    ========================================================================== */
 
+/* ==========================================================================
+   ELECTRON DESKTOP FRAMELESS WINDOW DRAG BAR
+   ========================================================================== */
+
+.desktop-drag-bar {
+  display: none;
+}
+
+body.is-desktop-app .desktop-drag-bar {
+  display: block;
+  position: fixed;
+  top: 0;
+  left: 74px;
+  right: 142px;
+  height: 62px;
+  z-index: 62;
+  -webkit-app-region: drag;
+  app-region: drag;
+  user-select: none;
+  pointer-events: auto;
+}
+
+body.is-desktop-app .fp-topbar {
+  padding-right: 142px;
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+
+body.is-desktop-app .player-pill,
+body.is-desktop-app .corner-nav,
+body.is-desktop-app .glass-rail,
+body.is-desktop-app .side-pane,
+body.is-desktop-app button,
+body.is-desktop-app a,
+body.is-desktop-app input,
+body.is-desktop-app select,
+body.is-desktop-app [role="slider"],
+body.is-desktop-app .pill-seek-hit {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
 .corner-nav {
   position: fixed;
   top: 14px;
@@ -309,6 +351,7 @@ body.is-rail-collapsed .glass-rail {
   flex-shrink: 0;
   overflow: hidden;
   cursor: pointer;
+  transition: transform 180ms var(--ease-spring), border-color 160ms ease, background-color 160ms ease;
 }
 
 .rail-circle-btn img {
@@ -316,8 +359,6 @@ body.is-rail-collapsed .glass-rail {
   height: 100%;
   object-fit: cover;
   display: block;
-}
-  transition: transform 180ms var(--ease-spring), border-color 160ms ease, background-color 160ms ease;
 }
 
 .rail-circle-btn.is-liked-circle {

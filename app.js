@@ -1613,6 +1613,7 @@
     });
 
     pushDiscordPlayback(false);
+    pushAndroidMediaState(false);
     updateDiscordPreviewCard();
   }
 
@@ -1807,7 +1808,10 @@
     const rect = pillSeekHit.getBoundingClientRect();
     const ratio = (e.clientX - rect.left) / Math.max(1, rect.width);
     engine.seek(ratio);
-    window.setTimeout(() => pushDiscordPlayback(true), 200);
+    window.setTimeout(() => {
+      pushDiscordPlayback(true);
+      pushAndroidMediaState(true);
+    }, 200);
   });
 
   // Desktop Side Pane
@@ -1902,7 +1906,10 @@
   fpSeekSlider.addEventListener("change", () => {
     engine.seek(Number(fpSeekSlider.value) / 1000);
     isSeekingFp = false;
-    window.setTimeout(() => pushDiscordPlayback(true), 200);
+    window.setTimeout(() => {
+      pushDiscordPlayback(true);
+      pushAndroidMediaState(true);
+    }, 200);
   });
 
   // Home Hero & Shelves
@@ -2802,8 +2809,64 @@
   }
 
   // ========================================================================
+  // 15B. ANDROID NATIVE FOREGROUND MEDIA BRIDGE & DESKTOP DRAG DETECTION
+  // ========================================================================
+
+  let lastAndroidSig = "";
+
+  function pushAndroidMediaState(force = false) {
+    const bridge = window.MosaAndroid;
+    if (!bridge || typeof bridge.updatePlayback !== "function") return;
+    const track = engine.currentTrack;
+    if (!track) return;
+    const info = engine.getTimeInfo();
+    const durSec = Math.max(0, Math.round(info.duration || track.duration || 0));
+    const curSec = Math.max(0, Math.round(info.current || 0));
+    const playing = Boolean(engine.isPlaying);
+    const sig = `${track.id || track.title}|${playing ? 1 : 0}|${durSec}`;
+    if (!force && sig === lastAndroidSig) return;
+    lastAndroidSig = sig;
+    try {
+      const artUrl = track.artwork && /^https:\/\//i.test(track.artwork) ? track.artwork : "";
+      bridge.updatePlayback(
+        String(track.title || "Mosa Music"),
+        String(track.artist || "Mosa Music"),
+        String(track.album || "Mosa Music"),
+        artUrl,
+        playing,
+        durSec,
+        curSec
+      );
+    } catch {}
+  }
+
+  function initAndroidMediaBridge() {
+    window.__mosaAndroidMediaAction = (action) => {
+      if (action === "play") {
+        engine.play();
+      } else if (action === "pause") {
+        engine.pause();
+      } else if (action === "toggle") {
+        engine.togglePlay();
+      } else if (action === "next") {
+        engine.stepTrack(1);
+        recordHistory(engine.currentTrack);
+      } else if (action === "prev") {
+        engine.stepTrack(-1);
+        recordHistory(engine.currentTrack);
+      }
+      syncPlaybackUI();
+      pushAndroidMediaState(true);
+    };
+  }
+
+  // ========================================================================
   // BOOT
   // ========================================================================
+
+  if (window.MOSA_DESKTOP?.isDesktop || /Electron/i.test(navigator.userAgent || "")) {
+    document.body.classList.add("is-desktop-app");
+  }
 
   engine.initYouTubeApi("yt-player-mount");
   updateSliderProgress(desktopVolSlider);
@@ -2816,6 +2879,7 @@
   initPwaSupport();
   initLiveUpdateWatcher();
   initDiscordPresence();
+  initAndroidMediaBridge();
   loadHomeFeeds();
   handleIncomingDeepLink();
 
