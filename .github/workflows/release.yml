@@ -129,11 +129,17 @@ jobs:
           TAG="${{ github.event.inputs.tag || github.ref_name }}"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
-      - name: Download all artifacts
+      - name: Download Android APK artifact
         uses: actions/download-artifact@v4
         with:
+          name: mosa-android-apk
           path: release-assets
-          merge-multiple: true
+
+      - name: Download Windows EXE artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: mosa-windows-exe
+          path: release-assets
 
       - name: Publish Release to GitHub
         uses: softprops/action-gh-release@v2
