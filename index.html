@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=13">
+  <link rel="stylesheet" href="styles.css?v=14">
 </head>
 <body>
   <a href="#app-main" class="skip-link visually-hidden">Skip to content</a>
@@ -432,10 +432,31 @@
           <h2 class="sub-section-title" id="lib-songs-heading">Liked Songs</h2>
           <div class="inline-actions">
             <button type="button" class="shelf-more-btn" id="lib-play-all-btn">Play all</button>
+            <button type="button" class="shelf-more-btn is-accent-outline" id="lib-add-songs-btn" hidden>+ Tambah Lagu</button>
+            <button type="button" class="shelf-more-btn" id="lib-rename-pl-btn" hidden>Rename</button>
             <button type="button" class="shelf-more-btn is-danger" id="lib-delete-pl-btn" hidden>Delete</button>
             <button type="button" class="shelf-more-btn" id="lib-back-all-btn" hidden>Back</button>
           </div>
         </div>
+
+        <!-- Inline Quick Add Songs Panel for Custom Playlists -->
+        <div class="pl-add-panel" id="lib-add-songs-panel" hidden>
+          <div class="pl-add-panel-head">
+            <div class="mochy-search-box is-compact">
+              <svg class="search-lead-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7"/><path d="M16.5 16.5L21 21"/>
+              </svg>
+              <input type="search" id="pl-add-search-input" class="mochy-search-input" placeholder="Cari lagu di YouTube Music untuk ditambahkan ke playlist..." autocomplete="off">
+              <button type="button" id="pl-add-search-clear" class="search-clear-btn" aria-label="Clear" hidden>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+              </button>
+            </div>
+            <button type="button" class="shelf-more-btn" id="pl-add-panel-close">Selesai</button>
+          </div>
+          <p class="pl-add-hint" id="pl-add-status-hint">Ketik judul lagu/artis atau pilih rekomendasi di bawah untuk langsung masuk ke playlist.</p>
+          <ul class="song-rows-list is-compact-rows" id="pl-add-results-list" aria-label="Add songs to playlist"></ul>
+        </div>
+
         <ul class="song-rows-list" id="library-songs-list" aria-label="Library tracks"></ul>
       </div>
     </section>
@@ -921,14 +942,16 @@
        NATIVE <dialog> MODALS: NEW PLAYLIST, ADD TO PLAYLIST & SPOTIFY IMPORT
        ====================================================================== -->
   <dialog class="mochy-dialog" id="playlist-dialog" closedby="any" aria-labelledby="playlist-dialog-title">
-    <form method="dialog" class="dialog-body" id="playlist-dialog-form">
-      <h1 class="dialog-title" id="playlist-dialog-title">New playlist</h1>
-      <p class="dialog-sub" id="playlist-dialog-sub">Give your playlist a name to save tracks.</p>
+    <form class="dialog-body" id="playlist-dialog-form" novalidate>
+      <h1 class="dialog-title" id="playlist-dialog-title">Buat Playlist Baru</h1>
+      <p class="dialog-sub" id="playlist-dialog-sub">Beri nama playlist dan pilih warna cover-nya.</p>
       <label for="playlist-name-input" class="visually-hidden">Playlist name</label>
-      <input type="text" id="playlist-name-input" class="mochy-text-input is-full" maxlength="40" placeholder="Late Night Drives" autofocus required>
+      <input type="text" id="playlist-name-input" class="mochy-text-input is-full" maxlength="48" placeholder="Contoh: Galau Malam / Late Night Drives" autocomplete="off" autofocus required>
+      <div class="pl-color-picker" id="playlist-color-picker" role="radiogroup" aria-label="Pilih warna cover playlist"></div>
+      <p class="dialog-error-msg" id="playlist-dialog-error" role="alert" hidden></p>
       <div class="dialog-actions">
-        <button type="button" class="btn-glass-pill" id="playlist-dialog-cancel">Cancel</button>
-        <button type="submit" class="btn-solid-white" id="playlist-dialog-submit">Create</button>
+        <button type="button" class="btn-glass-pill" id="playlist-dialog-cancel">Batal</button>
+        <button type="submit" class="btn-solid-white" id="playlist-dialog-submit">Buat Playlist</button>
       </div>
     </form>
   </dialog>
@@ -1017,7 +1040,7 @@
   <div class="mochy-toast" id="mochy-toast" role="status" aria-live="polite" hidden></div>
   <div id="live-status" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="audio-engine.js?v=13"></script>
-  <script src="app.js?v=13"></script>
+  <script src="audio-engine.js?v=14"></script>
+  <script src="app.js?v=14"></script>
 </body>
 </html>

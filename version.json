@@ -1,6 +1,6 @@
 {
-  "version": "1.0.6",
-  "buildId": "20261214-0655",
-  "notes": "Fix latar belakang Android (Foreground Service + kontrol layar kunci) & jendela PC bisa ditarik",
-  "updatedAt": "2026-12-14T06:55:00+07:00"
+  "version": "1.0.7",
+  "buildId": "20261214-0710",
+  "notes": "Fix buat playlist sendiri + cari & tambah lagu langsung di dalam playlist + rename & hapus lagu",
+  "updatedAt": "2026-12-14T07:10:00+07:00"
 }

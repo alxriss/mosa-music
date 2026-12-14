@@ -51,7 +51,19 @@
   function saveState() {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(userState));
-    } catch {}
+      return true;
+    } catch {
+      try {
+        // Free space by trimming old history entries and retry
+        if (userState.history.length > 30) {
+          userState.history = userState.history.slice(0, 30);
+        }
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(userState));
+        return true;
+      } catch {
+        return false;
+      }
+    }
   }
 
   // ========================================================================
@@ -216,8 +228,16 @@
   const libSongsSection = document.getElementById("lib-songs-section");
   const libSongsHeading = document.getElementById("lib-songs-heading");
   const libPlayAllBtn = document.getElementById("lib-play-all-btn");
+  const libAddSongsBtn = document.getElementById("lib-add-songs-btn");
+  const libRenamePlBtn = document.getElementById("lib-rename-pl-btn");
   const libDeletePlBtn = document.getElementById("lib-delete-pl-btn");
   const libBackAllBtn = document.getElementById("lib-back-all-btn");
+  const libAddSongsPanel = document.getElementById("lib-add-songs-panel");
+  const plAddSearchInput = document.getElementById("pl-add-search-input");
+  const plAddSearchClear = document.getElementById("pl-add-search-clear");
+  const plAddPanelClose = document.getElementById("pl-add-panel-close");
+  const plAddStatusHint = document.getElementById("pl-add-status-hint");
+  const plAddResultsList = document.getElementById("pl-add-results-list");
   const libSongsList = document.getElementById("library-songs-list");
 
   // Local Page
@@ -265,9 +285,14 @@
 
   // Dialogs
   const playlistDialog = document.getElementById("playlist-dialog");
+  const playlistDialogTitle = document.getElementById("playlist-dialog-title");
+  const playlistDialogSub = document.getElementById("playlist-dialog-sub");
   const playlistDialogForm = document.getElementById("playlist-dialog-form");
   const playlistNameInput = document.getElementById("playlist-name-input");
+  const playlistColorPicker = document.getElementById("playlist-color-picker");
+  const playlistDialogError = document.getElementById("playlist-dialog-error");
   const playlistDialogCancel = document.getElementById("playlist-dialog-cancel");
+  const playlistDialogSubmit = document.getElementById("playlist-dialog-submit");
   const addToPlDialog = document.getElementById("add-to-pl-dialog");
   const addToPlTrackName = document.getElementById("add-to-pl-track-name");
   const addToPlList = document.getElementById("add-to-pl-list");
@@ -362,6 +387,13 @@
     "linear-gradient(135deg, #38bdf8, #1e3a8a)",
     "linear-gradient(135deg, #a855f7, #3b0764)",
   ];
+
+  let editingPlaylistId = null;
+  let selectedPlaylistColor = PLAYLIST_GRADIENTS[0];
+  let plAddPanelOpen = false;
+  let plAddSearchDebounce = null;
+  let plAddSearchAbort = null;
+  let plAddCurrentResults = [];
 
   // ========================================================================
   // HELPERS
@@ -916,11 +948,21 @@
           </svg>
         </button>
         ${options.queueMode ? `
-          <button type="button" class="row-icon-btn is-remove-q" aria-label="Remove from queue" title="Remove">
+          <button type="button" class="row-icon-btn is-remove-q" aria-label="Remove from queue" title="Hapus dari antrean">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        ` : options.playlistId ? `
+          <button type="button" class="row-icon-btn is-queue-act" aria-label="Add to queue" title="Tambah ke Antrean">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+          <button type="button" class="row-icon-btn is-remove-pl" aria-label="Remove from playlist" title="Hapus dari playlist">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
           </button>
         ` : `
-          <button type="button" class="row-icon-btn is-queue-act" aria-label="Add to queue" title="Add to Queue">
+          <button type="button" class="row-icon-btn is-pl-act" aria-label="Save to playlist" title="Simpan ke Playlist">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h12M3 12h10M3 18h8M17 11v8M13 15h8"/></svg>
+          </button>
+          <button type="button" class="row-icon-btn is-queue-act" aria-label="Add to queue" title="Tambah ke Antrean">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
           </button>
         `}
@@ -938,15 +980,39 @@
       toggleLike(track);
     });
 
+    const plAct = li.querySelector(".is-pl-act");
+    if (plAct) {
+      plAct.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openAddToPlaylistDialog(track);
+      });
+    }
+
     const addQ = li.querySelector(".is-queue-act");
     if (addQ) {
       addQ.addEventListener("click", (e) => {
         e.stopPropagation();
         if (engine.saveToQueue(track)) {
           renderQueues();
-          showToast(`Added "${track.title}" to Up Next`);
+          showToast(`Ditambahkan "${track.title}" ke Up Next`);
         } else {
-          openAddToPlaylistDialog(track);
+          showToast(`"${track.title}" sudah ada di Up Next`);
+        }
+      });
+    }
+
+    const remPl = li.querySelector(".is-remove-pl");
+    if (remPl && options.playlistId) {
+      remPl.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const pl = userState.playlists.find((p) => p.id === options.playlistId);
+        if (!pl) return;
+        const idx = pl.tracks.findIndex((t) => t.id === track.id);
+        if (idx !== -1) {
+          pl.tracks.splice(idx, 1);
+          saveState();
+          renderLibraryPage();
+          showToast(`Dihapus "${track.title}" dari "${pl.name}"`);
         }
       });
     }
@@ -1199,7 +1265,13 @@
       btn.title = pl.name;
       btn.setAttribute("aria-label", `Open playlist ${pl.name}`);
       btn.addEventListener("click", () => {
-        activePlaylistId = pl.id;
+        if (activePlaylistId !== pl.id) {
+          activePlaylistId = pl.id;
+          plAddPanelOpen = pl.tracks.length === 0;
+          if (plAddSearchInput) plAddSearchInput.value = "";
+          if (plAddSearchClear) plAddSearchClear.hidden = true;
+          plAddCurrentResults = [];
+        }
         libraryFilter = "playlists";
         switchTab("library");
       });
@@ -1260,7 +1332,13 @@
         });
       }
       card.addEventListener("click", () => {
-        activePlaylistId = pl.id;
+        if (activePlaylistId !== pl.id) {
+          activePlaylistId = pl.id;
+          plAddPanelOpen = pl.tracks.length === 0;
+          if (plAddSearchInput) plAddSearchInput.value = "";
+          if (plAddSearchClear) plAddSearchClear.hidden = true;
+          plAddCurrentResults = [];
+        }
         renderLibraryPage();
       });
       libPlaylistGrid.appendChild(card);
@@ -1290,6 +1368,26 @@
       libBackAllBtn.hidden = true;
     }
 
+    if (libAddSongsBtn) {
+      libAddSongsBtn.hidden = !viewingCustomPl;
+      libAddSongsBtn.onclick = () => {
+        if (!viewingCustomPl) return;
+        plAddPanelOpen = !plAddPanelOpen;
+        if (libAddSongsPanel) libAddSongsPanel.hidden = !plAddPanelOpen;
+        if (plAddPanelOpen) {
+          renderPlaylistQuickAddSuggestions();
+          window.setTimeout(() => plAddSearchInput?.focus(), 40);
+        }
+      };
+    }
+
+    if (libRenamePlBtn) {
+      libRenamePlBtn.hidden = !viewingCustomPl;
+      libRenamePlBtn.onclick = () => {
+        if (viewingCustomPl) openRenamePlaylistModal(viewingCustomPl);
+      };
+    }
+
     if (libDeletePlBtn) {
       libDeletePlBtn.hidden = !viewingCustomPl;
       libDeletePlBtn.onclick = () => {
@@ -1299,12 +1397,24 @@
           const removedName = userState.playlists[idx].name;
           userState.playlists.splice(idx, 1);
           activePlaylistId = null;
+          plAddPanelOpen = false;
           saveState();
           renderRailPlaylists();
           renderLibraryPage();
-          showToast(`Deleted playlist "${removedName}"`);
+          showToast(`Playlist "${removedName}" dihapus`);
         }
       };
+    }
+
+    if (libAddSongsPanel) {
+      if (!viewingCustomPl) {
+        plAddPanelOpen = false;
+        libAddSongsPanel.hidden = true;
+      } else {
+        if (viewingCustomPl.tracks.length === 0) plAddPanelOpen = true;
+        libAddSongsPanel.hidden = !plAddPanelOpen;
+        if (plAddPanelOpen) renderPlaylistQuickAddSuggestions();
+      }
     }
 
     libSongsSection.hidden = libraryFilter === "playlists" && !activePlaylistId;
@@ -1312,10 +1422,14 @@
     libSongsList.innerHTML = "";
 
     if (tracksToShow.length === 0) {
-      libSongsList.innerHTML = `<li class="empty-state-box">No tracks here yet. Tap <strong>♥</strong> on any song or click <strong>Import Spotify</strong> to build your Library.</li>`;
+      libSongsList.innerHTML = viewingCustomPl
+        ? `<li class="empty-state-box">Playlist <strong>${escapeHtml(viewingCustomPl.name)}</strong> masih kosong. Cari &amp; klik <strong>+ Tambah</strong> di atas untuk mengisi lagu!</li>`
+        : `<li class="empty-state-box">Belum ada lagu di sini. Ketuk <strong>♥</strong> pada lagu apa saja atau klik <strong>New playlist</strong> / <strong>Import Spotify</strong>.</li>`;
     } else {
       const frag = document.createDocumentFragment();
-      tracksToShow.forEach((t) => frag.appendChild(createSongRow(t, tracksToShow)));
+      tracksToShow.forEach((t) =>
+        frag.appendChild(createSongRow(t, tracksToShow, viewingCustomPl ? { playlistId: viewingCustomPl.id } : {}))
+      );
       libSongsList.appendChild(frag);
     }
 
@@ -1344,18 +1458,25 @@
         btn.className = "dialog-pl-row";
         btn.innerHTML = `<span>${escapeHtml(pl.name)}</span><span>${has ? "✓ Added" : "+ Add"}</span>`;
         btn.addEventListener("click", () => {
-          if (!has) {
-            pl.tracks.unshift({ ...track });
+          const existingIdx = pl.tracks.findIndex((t) => t.id === track.id);
+          if (existingIdx === -1) {
+            pl.tracks.unshift(compactTrackForStorage(track));
             saveState();
             renderLibraryPage();
-            showToast(`Saved to "${pl.name}"`);
+            showToast(`Disimpan ke "${pl.name}"`);
+          } else {
+            pl.tracks.splice(existingIdx, 1);
+            saveState();
+            renderLibraryPage();
+            showToast(`Dihapus dari "${pl.name}"`);
           }
+          pendingAddTrack = null;
           addToPlDialog.close();
         });
         addToPlList.appendChild(btn);
       });
     }
-    addToPlDialog.showModal();
+    if (!addToPlDialog.open) addToPlDialog.showModal();
   }
 
   // ========================================================================
@@ -2006,40 +2127,292 @@
     renderLibraryPage();
   });
 
-  const openNewPlaylistModal = () => {
+  function compactTrackForStorage(t) {
+    if (!t) return null;
+    return {
+      id: t.id,
+      videoId: t.videoId || "",
+      title: t.title || "Unknown",
+      artist: t.artist || "Music",
+      album: t.album || "",
+      mood: t.mood || "Song",
+      artwork: t.artwork || "",
+      duration: Number(t.duration) || 0,
+      durationText: t.durationText || "",
+      url: t.url || "",
+      type: t.type || "youtube",
+      source: t.source || "youtube",
+      catalog: t.catalog || "",
+    };
+  }
+
+  function renderPlaylistColorPicker() {
+    if (!playlistColorPicker) return;
+    playlistColorPicker.innerHTML = "";
+    PLAYLIST_GRADIENTS.forEach((grad, idx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "pl-color-swatch";
+      if (grad === selectedPlaylistColor) btn.classList.add("is-selected");
+      btn.style.background = grad;
+      btn.setAttribute("role", "radio");
+      btn.setAttribute("aria-checked", String(grad === selectedPlaylistColor));
+      btn.setAttribute("aria-label", `Warna cover ${idx + 1}`);
+      btn.addEventListener("click", () => {
+        selectedPlaylistColor = grad;
+        renderPlaylistColorPicker();
+      });
+      playlistColorPicker.appendChild(btn);
+    });
+  }
+
+  function openNewPlaylistModal(trackToAdd = null) {
+    editingPlaylistId = null;
+    pendingAddTrack = trackToAdd || null;
+    selectedPlaylistColor = PLAYLIST_GRADIENTS[userState.playlists.length % PLAYLIST_GRADIENTS.length];
+    if (playlistDialogTitle) playlistDialogTitle.textContent = "Buat Playlist Baru";
+    if (playlistDialogSub) {
+      playlistDialogSub.textContent = pendingAddTrack
+        ? `Playlist baru akan langsung berisi "${pendingAddTrack.title}".`
+        : "Beri nama playlist dan pilih warna cover-nya.";
+    }
+    if (playlistDialogSubmit) playlistDialogSubmit.textContent = "Buat Playlist";
+    if (playlistDialogError) {
+      playlistDialogError.hidden = true;
+      playlistDialogError.textContent = "";
+    }
     playlistNameInput.value = "";
-    playlistDialog.showModal();
+    renderPlaylistColorPicker();
+    if (!playlistDialog.open) playlistDialog.showModal();
     window.setTimeout(() => playlistNameInput.focus(), 40);
-  };
-  libNewPlaylistBtn.addEventListener("click", openNewPlaylistModal);
-  railNewPlaylistBtn.addEventListener("click", openNewPlaylistModal);
-  playlistDialogCancel.addEventListener("click", () => playlistDialog.close());
+  }
+
+  function openRenamePlaylistModal(pl) {
+    if (!pl) return;
+    editingPlaylistId = pl.id;
+    selectedPlaylistColor = pl.color || PLAYLIST_GRADIENTS[0];
+    if (playlistDialogTitle) playlistDialogTitle.textContent = "Ubah Playlist";
+    if (playlistDialogSub) playlistDialogSub.textContent = "Ganti nama atau warna cover playlist kamu.";
+    if (playlistDialogSubmit) playlistDialogSubmit.textContent = "Simpan";
+    if (playlistDialogError) {
+      playlistDialogError.hidden = true;
+      playlistDialogError.textContent = "";
+    }
+    playlistNameInput.value = pl.name || "";
+    renderPlaylistColorPicker();
+    if (!playlistDialog.open) playlistDialog.showModal();
+    window.setTimeout(() => {
+      playlistNameInput.focus();
+      playlistNameInput.select();
+    }, 40);
+  }
+
+  function renderPlaylistQuickAddRows(tracks, emptyMsg) {
+    if (!plAddResultsList) return;
+    plAddResultsList.innerHTML = "";
+    const pl = userState.playlists.find((p) => p.id === activePlaylistId);
+    if (!pl) return;
+    if (!tracks || tracks.length === 0) {
+      plAddResultsList.innerHTML = `<li class="empty-state-box">${escapeHtml(emptyMsg || "Tidak ada lagu ditemukan.")}</li>`;
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    tracks.slice(0, 10).forEach((track) => {
+      const exists = pl.tracks.some((t) => t.id === track.id);
+      const li = document.createElement("li");
+      li.className = "song-row";
+      li.innerHTML = `
+        <button type="button" class="song-row-main">
+          <span class="song-row-art"><img src="${getTrackArt(track)}" alt="" loading="lazy"></span>
+          <span class="song-row-meta">
+            <span class="song-row-title-line"><span class="song-row-title">${escapeHtml(track.title)}</span></span>
+            <span class="song-row-sub">${escapeHtml(track.artist)}</span>
+          </span>
+        </button>
+        <button type="button" class="pl-add-toggle-btn ${exists ? "is-added" : ""}">${exists ? "✓ Ada" : "+ Tambah"}</button>
+      `;
+      li.querySelector(".song-row-main").addEventListener("click", () => {
+        engine.playTrackFromList(track, tracks, true);
+        recordHistory(track);
+        syncPlaybackUI();
+      });
+      li.querySelector(".pl-add-toggle-btn").addEventListener("click", (e) => {
+        e.stopPropagation();
+        const targetPl = userState.playlists.find((p) => p.id === activePlaylistId);
+        if (!targetPl) return;
+        const idx = targetPl.tracks.findIndex((t) => t.id === track.id);
+        if (idx === -1) {
+          targetPl.tracks.unshift(compactTrackForStorage(track));
+          saveState();
+          renderLibraryPage();
+          renderPlaylistQuickAddRows(plAddCurrentResults.length ? plAddCurrentResults : tracks);
+          showToast(`Ditambahkan "${track.title}" ke "${targetPl.name}"`);
+        } else {
+          targetPl.tracks.splice(idx, 1);
+          saveState();
+          renderLibraryPage();
+          renderPlaylistQuickAddRows(plAddCurrentResults.length ? plAddCurrentResults : tracks);
+          showToast(`Dihapus "${track.title}" dari "${targetPl.name}"`);
+        }
+      });
+      frag.appendChild(li);
+    });
+    plAddResultsList.appendChild(frag);
+  }
+
+  function renderPlaylistQuickAddSuggestions() {
+    if (!plAddSearchInput) return;
+    const q = plAddSearchInput.value.trim();
+    if (q) {
+      renderPlaylistQuickAddRows(plAddCurrentResults, `Tidak ada hasil untuk "${q}".`);
+      return;
+    }
+    const pool = [...userState.likedTracks, ...indoTracks, ...globalTracks, ...pcTracks];
+    const seen = new Set();
+    const unique = [];
+    for (const t of pool) {
+      if (t && t.id && !seen.has(t.id)) {
+        seen.add(t.id);
+        unique.push(t);
+      }
+      if (unique.length >= 8) break;
+    }
+    plAddCurrentResults = unique;
+    if (plAddStatusHint) {
+      plAddStatusHint.textContent = "Ketik judul lagu/artis di YouTube Music, atau ketuk + Tambah dari rekomendasi:";
+    }
+    renderPlaylistQuickAddRows(unique, "Ketik judul lagu di kotak pencarian di atas untuk menambahkan ke playlist.");
+  }
+
+  async function runPlaylistQuickAddSearch(rawQ) {
+    const q = String(rawQ || "").trim();
+    if (plAddSearchClear) plAddSearchClear.hidden = q.length === 0;
+    if (!q) {
+      plAddCurrentResults = [];
+      renderPlaylistQuickAddSuggestions();
+      return;
+    }
+    if (plAddSearchAbort) plAddSearchAbort.abort();
+    plAddSearchAbort = new AbortController();
+    if (plAddStatusHint) plAddStatusHint.textContent = `Mencari "${q}" di YouTube Music...`;
+    try {
+      const res = await fetch(`/api/youtube-search?q=${encodeURIComponent(q)}&limit=10`, {
+        signal: plAddSearchAbort.signal,
+      });
+      const data = await res.json();
+      plAddCurrentResults = Array.isArray(data.results) ? data.results : [];
+      if (plAddStatusHint) {
+        plAddStatusHint.textContent = `Hasil YouTube Music untuk "${q}" (${plAddCurrentResults.length} lagu):`;
+      }
+      renderPlaylistQuickAddRows(plAddCurrentResults, `Tidak ada lagu ditemukan untuk "${q}".`);
+    } catch (err) {
+      if (err && err.name === "AbortError") return;
+      if (plAddStatusHint) plAddStatusHint.textContent = "Gagal mencari lagu. Coba lagi sebentar.";
+    }
+  }
+
+  if (plAddSearchInput) {
+    plAddSearchInput.addEventListener("input", () => {
+      if (plAddSearchClear) plAddSearchClear.hidden = plAddSearchInput.value.trim().length === 0;
+      window.clearTimeout(plAddSearchDebounce);
+      plAddSearchDebounce = window.setTimeout(() => runPlaylistQuickAddSearch(plAddSearchInput.value), 300);
+    });
+    plAddSearchInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        window.clearTimeout(plAddSearchDebounce);
+        runPlaylistQuickAddSearch(plAddSearchInput.value);
+      }
+    });
+  }
+  if (plAddSearchClear) {
+    plAddSearchClear.addEventListener("click", () => {
+      plAddSearchInput.value = "";
+      plAddSearchClear.hidden = true;
+      plAddCurrentResults = [];
+      renderPlaylistQuickAddSuggestions();
+      plAddSearchInput.focus();
+    });
+  }
+  if (plAddPanelClose) {
+    plAddPanelClose.addEventListener("click", () => {
+      plAddPanelOpen = false;
+      if (libAddSongsPanel) libAddSongsPanel.hidden = true;
+    });
+  }
+
+  libNewPlaylistBtn.addEventListener("click", () => openNewPlaylistModal(null));
+  railNewPlaylistBtn.addEventListener("click", () => openNewPlaylistModal(null));
+  playlistDialogCancel.addEventListener("click", () => {
+    editingPlaylistId = null;
+    pendingAddTrack = null;
+    playlistDialog.close();
+  });
+  playlistDialog.addEventListener("close", () => {
+    playlistDialog.returnValue = "";
+  });
   playlistDialogForm.addEventListener("submit", (e) => {
     e.preventDefault();
     const name = playlistNameInput.value.trim();
-    if (!name) return;
+    if (!name) {
+      if (playlistDialogError) {
+        playlistDialogError.textContent = "Nama playlist tidak boleh kosong.";
+        playlistDialogError.hidden = false;
+      }
+      playlistNameInput.focus();
+      return;
+    }
+
+    if (editingPlaylistId) {
+      const existing = userState.playlists.find((p) => p.id === editingPlaylistId);
+      if (existing) {
+        existing.name = name;
+        existing.color = selectedPlaylistColor;
+        saveState();
+        renderRailPlaylists();
+        renderLibraryPage();
+        showToast(`Playlist diperbarui menjadi "${name}"`);
+      }
+      editingPlaylistId = null;
+      playlistDialog.close();
+      return;
+    }
+
     const pl = {
       id: `pl-${Date.now()}`,
       name,
-      color: PLAYLIST_GRADIENTS[userState.playlists.length % PLAYLIST_GRADIENTS.length],
-      tracks: pendingAddTrack ? [{ ...pendingAddTrack }] : [],
+      color: selectedPlaylistColor || PLAYLIST_GRADIENTS[userState.playlists.length % PLAYLIST_GRADIENTS.length],
+      tracks: pendingAddTrack ? [compactTrackForStorage(pendingAddTrack)] : [],
     };
     userState.playlists.unshift(pl);
     saveState();
+
+    // Immediately open the newly created playlist in Library so user can add songs right away!
+    activePlaylistId = pl.id;
+    libraryFilter = "playlists";
+    plAddPanelOpen = pl.tracks.length === 0;
+    if (plAddSearchInput) plAddSearchInput.value = "";
+    plAddCurrentResults = [];
+
     renderRailPlaylists();
-    renderLibraryPage();
+    switchTab("library");
     playlistDialog.close();
-    showToast(pendingAddTrack ? `Created "${name}" with track` : `Created playlist "${name}"`);
+    showToast(pendingAddTrack ? `Playlist "${name}" dibuat dengan 1 lagu` : `Playlist "${name}" dibuat — silakan tambah lagu!`);
     pendingAddTrack = null;
   });
 
   addToPlNew.addEventListener("click", () => {
+    const trackToAdd = pendingAddTrack;
+    pendingAddTrack = null;
     addToPlDialog.close();
-    openNewPlaylistModal();
+    openNewPlaylistModal(trackToAdd);
   });
   addToPlClose.addEventListener("click", () => {
     pendingAddTrack = null;
     addToPlDialog.close();
+  });
+  addToPlDialog.addEventListener("close", () => {
+    if (!playlistDialog.open) pendingAddTrack = null;
   });
 
   // Spotify Playlist Import Modal & Flow

@@ -1,4 +1,4 @@
-const CACHE_NAME = "mosa-music-v7";
+const CACHE_NAME = "mosa-music-v8";
 const STATIC_ICONS = [
   "/manifest.json",
   "/assets/icon-192.png",
