@@ -1,6 +1,6 @@
 {
-  "version": "1.0.7",
-  "buildId": "20261214-0710",
-  "notes": "Fix buat playlist sendiri + cari & tambah lagu langsung di dalam playlist + rename & hapus lagu",
-  "updatedAt": "2026-12-14T07:10:00+07:00"
+  "version": "1.0.8",
+  "buildId": "20261216-0055",
+  "notes": "Fix Android background ExoPlayer + Top Mixes, Recommended Stations, Popular Radio, Halaman Artis & Album + UI baru",
+  "updatedAt": "2026-12-16T00:55:00+07:00"
 }

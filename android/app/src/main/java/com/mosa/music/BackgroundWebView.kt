@@ -5,8 +5,8 @@ import android.view.View
 import android.webkit.WebView
 
 /**
- * WebView subclass that keeps active audio playback alive when the Activity moves
- * into the background or the screen locks while MediaPlaybackService is running.
+ * WebView subclass that keeps active WebView fallback playback (e.g. local blob files)
+ * alive when the Activity moves into the background.
  */
 class BackgroundWebView(context: Context) : WebView(context) {
 
@@ -19,5 +19,13 @@ class BackgroundWebView(context: Context) : WebView(context) {
             return
         }
         super.onWindowVisibilityChanged(visibility)
+    }
+
+    override fun dispatchWindowVisibilityChanged(visibility: Int) {
+        if (keepAwakeInBackground && visibility != View.VISIBLE) {
+            super.dispatchWindowVisibilityChanged(View.VISIBLE)
+            return
+        }
+        super.dispatchWindowVisibilityChanged(visibility)
     }
 }

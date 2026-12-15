@@ -179,6 +179,13 @@
   const fpQueueList = document.getElementById("fp-queue-list");
 
   // Home Page
+  const homeFilterBtns = Array.from(document.querySelectorAll("#home-filter-chips .mochy-chip"));
+  const homeQuickAccess = document.getElementById("home-quick-access");
+  const shelfTopMixes = document.getElementById("shelf-top-mixes");
+  const shelfRecStations = document.getElementById("shelf-rec-stations");
+  const shelfPopularRadio = document.getElementById("shelf-popular-radio");
+  const shelfPopularArtists = document.getElementById("shelf-popular-artists");
+  const shelfPopularAlbums = document.getElementById("shelf-popular-albums");
   const heroCards = Array.from(document.querySelectorAll(".hero-card"));
   const heroDots = Array.from(document.querySelectorAll(".hero-dot"));
   const heroPrevBtn = document.getElementById("hero-prev-btn");
@@ -217,7 +224,45 @@
   const searchResultsWrap = document.getElementById("search-results-wrap");
   const searchResultsHeading = document.getElementById("search-results-heading");
   const searchBackMoodsBtn = document.getElementById("search-back-moods-btn");
+  const searchArtistsSection = document.getElementById("search-artists-section");
+  const searchArtistsShelf = document.getElementById("search-artists-shelf");
+  const searchAlbumsSection = document.getElementById("search-albums-section");
+  const searchAlbumsShelf = document.getElementById("search-albums-shelf");
+  const searchSongsSection = document.getElementById("search-songs-section");
+  const searchSongsLabel = document.getElementById("search-songs-label");
   const searchResultsList = document.getElementById("search-results-list");
+
+  // Detail Page (Artist / Album / Mix / Radio)
+  const detailBackBtn = document.getElementById("detail-back-btn");
+  const detailKindPill = document.getElementById("detail-kind-pill");
+  const detailHero = document.getElementById("detail-hero");
+  const detailHeroBg = document.getElementById("detail-hero-bg");
+  const detailCoverImg = document.getElementById("detail-cover-img");
+  const detailVerifiedBadge = document.getElementById("detail-verified-badge");
+  const detailEyebrowText = document.getElementById("detail-eyebrow-text");
+  const detailTitle = document.getElementById("detail-title");
+  const detailSubtitleRow = document.getElementById("detail-subtitle-row");
+  const detailDesc = document.getElementById("detail-desc");
+  const detailPlayBtn = document.getElementById("detail-play-btn");
+  const detailShuffleBtn = document.getElementById("detail-shuffle-btn");
+  const detailRadioBtn = document.getElementById("detail-radio-btn");
+  const detailSavePlBtn = document.getElementById("detail-save-pl-btn");
+  const detailTracksSection = document.getElementById("detail-tracks-section");
+  const detailTracksKicker = document.getElementById("detail-tracks-kicker");
+  const detailTracksHeading = document.getElementById("detail-tracks-heading");
+  const detailTracksList = document.getElementById("detail-tracks-list");
+  const detailAlbumsSection = document.getElementById("detail-albums-section");
+  const detailAlbumsShelf = document.getElementById("detail-albums-shelf");
+  const detailSinglesSection = document.getElementById("detail-singles-section");
+  const detailSinglesShelf = document.getElementById("detail-singles-shelf");
+  const detailRelatedSection = document.getElementById("detail-related-section");
+  const detailRelatedShelf = document.getElementById("detail-related-shelf");
+
+  // Android Settings Card
+  const androidBgCard = document.getElementById("android-bg-card");
+  const androidBgBadge = document.getElementById("android-bg-badge");
+  const androidBatteryStatus = document.getElementById("android-battery-status");
+  const androidBatteryBtn = document.getElementById("android-battery-btn");
 
   // Library Page
   const libImportSpotifyBtn = document.getElementById("lib-import-spotify-btn");
@@ -335,12 +380,26 @@
   let pcTracks = [];
   let uploadedTracks = [];
 
-  let searchFilter = "all"; // "all" | "songs" | "local"
+  let searchFilter = "all"; // "all" | "songs" | "artists" | "albums" | "local"
   let searchResults = [];
+  let searchArtistResults = [];
+  let searchAlbumResults = [];
   let searchLoading = false;
   let searchDebounce = null;
   let searchAbort = null;
   let activeMoodLabel = "";
+
+  let homeFilter = "all"; // "all" | "mixes" | "artists" | "songs"
+  let discoverData = {
+    topMixes: [],
+    recommendedStations: [],
+    popularRadio: [],
+    popularArtists: [],
+    popularAlbums: [],
+  };
+  let detailHistory = [];
+  let currentDetail = null;
+  let detailRequestSeq = 0;
 
   let libraryFilter = "all"; // "all" | "playlists" | "liked" | "history"
   let activePlaylistId = null;
@@ -682,7 +741,11 @@
   // 2. NAVIGATION, SIDE PANE & FULL-SCREEN PLAYER CONTROLS
   // ========================================================================
 
-  function switchTab(tab) {
+  function switchTab(tab, options = {}) {
+    if (tab !== "detail" && !options.preserveDetailHistory) {
+      detailHistory = [];
+      currentDetail = null;
+    }
     activeTab = tab;
     pages.forEach((p) => {
       const match = p.dataset.page === tab;
@@ -690,11 +753,13 @@
       p.classList.toggle("is-active", match);
     });
 
-    railTabBtns.forEach((b) => b.classList.toggle("is-active", b.dataset.tab === tab));
-    phoneTabBtns.forEach((b) => b.classList.toggle("is-active", b.dataset.tab === tab));
+    const highlightTab = tab === "detail" ? (detailHistory[0]?.returnTab || "home") : tab;
+    railTabBtns.forEach((b) => b.classList.toggle("is-active", b.dataset.tab === highlightTab));
+    phoneTabBtns.forEach((b) => b.classList.toggle("is-active", b.dataset.tab === highlightTab));
     railSettingsBtn.classList.toggle("is-active", tab === "settings");
 
     if (tab === "library") renderLibraryPage();
+    if (tab === "home") renderHomeQuickAccess();
     if (tab === "local") {
       refreshPcLibrary().then(() => renderLocalPage());
     }
@@ -927,17 +992,32 @@
     if (engine.currentTrack?.id === track.id) li.classList.add("is-active");
 
     const liked = isLiked(track.id);
+    const primaryArtist = String(track.artist || "").split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0].trim();
+    const canOpenArtist =
+      track.type === "youtube" &&
+      primaryArtist &&
+      !/youtube music|unknown|local|library|mosa ensemble/i.test(primaryArtist);
+
+    const numHtml = options.trackNumber
+      ? `<span class="song-row-num">${options.trackNumber}</span>`
+      : "";
+    const artHtml = options.hideArt
+      ? ""
+      : `<span class="song-row-art"><img src="${getTrackArt(track)}" alt="" loading="lazy"></span>`;
 
     li.innerHTML = `
       <button type="button" class="song-row-main">
-        <span class="song-row-art">
-          <img src="${getTrackArt(track)}" alt="" loading="lazy">
-        </span>
+        ${numHtml}
+        ${artHtml}
         <span class="song-row-meta">
           <span class="song-row-title-line">
             <span class="song-row-title">${escapeHtml(track.title)}</span>
           </span>
-          <span class="song-row-sub">${escapeHtml(track.artist)}${track.views ? ` · ${escapeHtml(track.views)}` : ""}</span>
+          <span class="song-row-sub">${
+            canOpenArtist
+              ? `<span class="song-row-artist-link" role="link" tabindex="0" data-open-artist="1">${escapeHtml(track.artist)}</span>`
+              : escapeHtml(track.artist)
+          }${track.views ? ` · ${escapeHtml(track.views)}` : ""}</span>
         </span>
       </button>
       <span class="song-row-dur">${track.duration > 0 ? formatTime(track.duration) : ""}</span>
@@ -968,6 +1048,27 @@
         `}
       </span>
     `;
+
+    const rowImg = li.querySelector(".song-row-art img");
+    if (rowImg && track.videoId) {
+      rowImg.addEventListener("error", () => {
+        const fb = `https://i.ytimg.com/vi/${track.videoId}/hqdefault.jpg`;
+        if (rowImg.src !== fb) rowImg.src = fb;
+      }, { once: true });
+    }
+
+    const artistLink = li.querySelector("[data-open-artist]");
+    if (artistLink) {
+      const openArt = (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        openArtistDetail({ id: track.artistId || "", name: primaryArtist, artwork: track.artwork || "" });
+      };
+      artistLink.addEventListener("click", openArt);
+      artistLink.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") openArt(e);
+      });
+    }
 
     li.querySelector(".song-row-main").addEventListener("click", () => {
       engine.playTrackFromList(track, list, true);
@@ -1052,16 +1153,773 @@
     }
   }
 
+  function renderShelfSkeletons(container, count = 6, isRound = false) {
+    if (!container) return;
+    container.innerHTML = "";
+    for (let i = 0; i < count; i++) {
+      const sk = document.createElement("div");
+      sk.className = "skeleton-card";
+      sk.setAttribute("aria-hidden", "true");
+      sk.innerHTML = `
+        <div class="skeleton-art ${isRound ? "is-round" : ""}"></div>
+        <div class="skeleton-line"></div>
+        <div class="skeleton-line is-short"></div>
+      `;
+      container.appendChild(sk);
+    }
+  }
+
+  function applyHomeFilter(filter) {
+    homeFilter = ["all", "mixes", "artists", "songs"].includes(filter) ? filter : "all";
+    homeFilterBtns.forEach((b) => {
+      const active = b.dataset.homeFilter === homeFilter;
+      b.classList.toggle("is-active", active);
+      b.setAttribute("aria-selected", String(active));
+    });
+    document.querySelectorAll("#page-home .shelf-block[data-home-cat]").forEach((sec) => {
+      if (sec.id === "home-pc-shelf-wrap" && pcTracks.length === 0) {
+        sec.hidden = true;
+        return;
+      }
+      const cat = sec.dataset.homeCat;
+      sec.hidden = homeFilter !== "all" && cat !== homeFilter;
+    });
+  }
+
+  function renderHomeQuickAccess() {
+    if (!homeQuickAccess) return;
+    homeQuickAccess.innerHTML = "";
+    const tiles = [];
+
+    tiles.push({
+      title: "Liked Songs",
+      sub: `${userState.likedTracks.length} lagu`,
+      bg: "linear-gradient(135deg, #ff5c8a, #5c1630)",
+      icon: "♥",
+      onClick: () => {
+        activePlaylistId = null;
+        libraryFilter = "liked";
+        switchTab("library");
+      },
+      onPlay: () => {
+        if (userState.likedTracks.length > 0) {
+          engine.playTrackFromList(userState.likedTracks[0], userState.likedTracks, true);
+          recordHistory(userState.likedTracks[0]);
+          syncPlaybackUI();
+        } else {
+          switchTab("library");
+        }
+      },
+    });
+
+    userState.playlists.slice(0, 3).forEach((pl) => {
+      tiles.push({
+        title: pl.name,
+        sub: `${pl.tracks.length} lagu · Playlist`,
+        artwork: pl.cover || pl.tracks[0]?.artwork || "",
+        bg: pl.color || PLAYLIST_GRADIENTS[0],
+        icon: (pl.name[0] || "M").toUpperCase(),
+        onClick: () => {
+          activePlaylistId = pl.id;
+          libraryFilter = "playlists";
+          switchTab("library");
+        },
+        onPlay: () => {
+          if (pl.tracks.length > 0) {
+            engine.playTrackFromList(pl.tracks[0], pl.tracks, true);
+            recordHistory(pl.tracks[0]);
+            syncPlaybackUI();
+          } else {
+            activePlaylistId = pl.id;
+            libraryFilter = "playlists";
+            switchTab("library");
+          }
+        },
+      });
+    });
+
+    (discoverData.topMixes || []).forEach((mix) => {
+      if (tiles.length >= 6) return;
+      tiles.push({
+        title: mix.title,
+        sub: mix.tag || "Top Mix",
+        artwork: mix.artwork || "",
+        bg: mix.bg || PLAYLIST_GRADIENTS[0],
+        icon: "✦",
+        onClick: () => openMixDetail(mix),
+        onPlay: () => playMixImmediately(mix),
+      });
+    });
+
+    tiles.slice(0, 6).forEach((t) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "quick-tile";
+      btn.innerHTML = `
+        <span class="quick-tile-art" style="background: ${t.bg};">
+          ${t.artwork ? `<img src="${escapeHtml(t.artwork)}" alt="" loading="lazy">` : escapeHtml(t.icon)}
+        </span>
+        <span class="quick-tile-copy">
+          <span class="quick-tile-title">${escapeHtml(t.title)}</span>
+          <span class="quick-tile-sub">${escapeHtml(t.sub)}</span>
+        </span>
+        <span class="quick-tile-play" aria-hidden="true">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M7.5 4.8a1 1 0 0 1 1.52-.85l11.2 7.2a1 1 0 0 1 0 1.7l-11.2 7.2a1 1 0 0 1-1.52-.85V4.8z"/></svg>
+        </span>
+      `;
+      btn.addEventListener("click", t.onClick);
+      const playEl = btn.querySelector(".quick-tile-play");
+      if (playEl) {
+        playEl.addEventListener("click", (e) => {
+          e.stopPropagation();
+          t.onPlay();
+        });
+      }
+      homeQuickAccess.appendChild(btn);
+    });
+  }
+
+  function createMixCard(mix) {
+    const card = document.createElement("article");
+    card.className = "discover-card mix-card";
+    card.tabIndex = 0;
+    card.setAttribute("role", "button");
+    card.setAttribute("aria-label", `Buka ${mix.title}`);
+    const art = mix.artwork || makeFallbackCover(mix.title, mix.tag || "MIX");
+    card.innerHTML = `
+      <div class="mix-cover" style="--mix-bg: ${escapeHtml(mix.bg || "")}; --mix-accent: ${escapeHtml(mix.accent || "#ff5c8a")};">
+        <img src="${escapeHtml(art)}" alt="${escapeHtml(mix.title)}" loading="lazy">
+        <div class="mix-cover-scrim" aria-hidden="true"></div>
+        <span class="mix-tag-pill">${escapeHtml(mix.tag || "TOP MIX")}</span>
+        <span class="mix-cover-label">${escapeHtml(mix.title)}</span>
+        <span class="mix-accent-bar" aria-hidden="true"></span>
+        <button type="button" class="discover-card-fab" aria-label="Putar ${escapeHtml(mix.title)}">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.5 4.8a1 1 0 0 1 1.52-.85l11.2 7.2a1 1 0 0 1 0 1.7l-11.2 7.2a1 1 0 0 1-1.52-.85V4.8z"/></svg>
+        </button>
+      </div>
+      <span class="discover-card-title">${escapeHtml(mix.title)}</span>
+      <span class="discover-card-sub">${escapeHtml(mix.subtitle || "")}</span>
+    `;
+    const open = () => openMixDetail(mix);
+    card.addEventListener("click", open);
+    card.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        open();
+      }
+    });
+    card.querySelector(".discover-card-fab").addEventListener("click", (e) => {
+      e.stopPropagation();
+      playMixImmediately(mix);
+    });
+    return card;
+  }
+
+  function createRadioCard(station, badgeText = "RADIO") {
+    const card = document.createElement("article");
+    card.className = "discover-card radio-card";
+    card.tabIndex = 0;
+    card.setAttribute("role", "button");
+    card.setAttribute("aria-label", `Buka ${station.title}`);
+    const art = station.artwork || makeFallbackCover(station.artist || station.title, badgeText);
+    card.innerHTML = `
+      <div class="radio-poster" style="--radio-bg: ${escapeHtml(station.bg || "linear-gradient(155deg, #fb7185, #881337)")};">
+        <div class="radio-poster-top">
+          <span class="radio-badge">
+            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="2"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.5 5.5a9 9 0 0 0 0 13M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+            <span>${escapeHtml(badgeText)}</span>
+          </span>
+        </div>
+        <div class="radio-avatar-ring">
+          <img src="${escapeHtml(art)}" alt="${escapeHtml(station.artist || station.title)}" loading="lazy">
+        </div>
+        <span class="radio-poster-name">${escapeHtml(station.artist || station.title)}</span>
+        <button type="button" class="discover-card-fab" aria-label="Putar ${escapeHtml(station.title)}">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.5 4.8a1 1 0 0 1 1.52-.85l11.2 7.2a1 1 0 0 1 0 1.7l-11.2 7.2a1 1 0 0 1-1.52-.85V4.8z"/></svg>
+        </button>
+      </div>
+      <span class="discover-card-title">${escapeHtml(station.title)}</span>
+      <span class="discover-card-sub">${escapeHtml(station.subtitle || "Endless radio station")}</span>
+    `;
+    const open = () => openRadioDetail(station);
+    card.addEventListener("click", open);
+    card.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        open();
+      }
+    });
+    card.querySelector(".discover-card-fab").addEventListener("click", (e) => {
+      e.stopPropagation();
+      playRadioImmediately(station);
+    });
+    return card;
+  }
+
+  function createArtistCard(artist) {
+    const card = document.createElement("article");
+    card.className = "discover-card artist-card";
+    card.tabIndex = 0;
+    card.setAttribute("role", "button");
+    card.setAttribute("aria-label", `Buka profil artis ${artist.name}`);
+    const art = artist.artwork || makeFallbackCover(artist.name, "Artist");
+    card.innerHTML = `
+      <div class="artist-avatar-wrap">
+        <img src="${escapeHtml(art)}" alt="${escapeHtml(artist.name)}" loading="lazy">
+        <span class="artist-verified-dot" aria-hidden="true">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M9.5 16.6L4.9 12l1.4-1.4 3.2 3.2 8.2-8.2 1.4 1.4-9.6 9.6z"/></svg>
+        </span>
+        <button type="button" class="discover-card-fab" aria-label="Putar lagu ${escapeHtml(artist.name)}">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.5 4.8a1 1 0 0 1 1.52-.85l11.2 7.2a1 1 0 0 1 0 1.7l-11.2 7.2a1 1 0 0 1-1.52-.85V4.8z"/></svg>
+        </button>
+      </div>
+      <span class="discover-card-title">${escapeHtml(artist.name)}</span>
+      <span class="discover-card-sub">${escapeHtml(artist.subtitle || "Artist")}</span>
+    `;
+    const open = () => openArtistDetail(artist);
+    card.addEventListener("click", open);
+    card.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        open();
+      }
+    });
+    card.querySelector(".discover-card-fab").addEventListener("click", async (e) => {
+      e.stopPropagation();
+      showToast(`Memuat lagu populer ${artist.name}...`);
+      try {
+        const res = await fetch(`/api/artist?id=${encodeURIComponent(artist.browseId || artist.id || "")}&name=${encodeURIComponent(artist.name || "")}`);
+        const prof = await res.json();
+        if (prof?.topSongs?.length > 0) {
+          engine.playTrackFromList(prof.topSongs[0], prof.topSongs, true);
+          recordHistory(prof.topSongs[0]);
+          syncPlaybackUI();
+        }
+      } catch {
+        showToast("Gagal memutar artis saat ini.");
+      }
+    });
+    return card;
+  }
+
+  function createAlbumCard(album) {
+    const card = document.createElement("article");
+    card.className = "discover-card album-card";
+    card.tabIndex = 0;
+    card.setAttribute("role", "button");
+    card.setAttribute("aria-label", `Buka album ${album.title}`);
+    const art = album.artwork || makeFallbackCover(album.title, album.albumType || "Album");
+    const subParts = [album.year, album.artist].filter(Boolean).join(" · ") || album.subtitle || "Album";
+    card.innerHTML = `
+      <div class="album-cover-wrap">
+        <img src="${escapeHtml(art)}" alt="${escapeHtml(album.title)}" loading="lazy">
+        <span class="album-type-chip">${escapeHtml(album.albumType || "Album")}</span>
+        <button type="button" class="discover-card-fab" aria-label="Putar album ${escapeHtml(album.title)}">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.5 4.8a1 1 0 0 1 1.52-.85l11.2 7.2a1 1 0 0 1 0 1.7l-11.2 7.2a1 1 0 0 1-1.52-.85V4.8z"/></svg>
+        </button>
+      </div>
+      <span class="discover-card-title">${escapeHtml(album.title)}</span>
+      <span class="discover-card-sub">${escapeHtml(subParts)}</span>
+    `;
+    const open = () => openAlbumDetail(album);
+    card.addEventListener("click", open);
+    card.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        open();
+      }
+    });
+    card.querySelector(".discover-card-fab").addEventListener("click", async (e) => {
+      e.stopPropagation();
+      showToast(`Memuat album "${album.title}"...`);
+      try {
+        const res = await fetch(`/api/album?id=${encodeURIComponent(album.browseId || album.id || "")}`);
+        const data = await res.json();
+        if (data?.tracks?.length > 0) {
+          engine.playTrackFromList(data.tracks[0], data.tracks, true);
+          recordHistory(data.tracks[0]);
+          syncPlaybackUI();
+        }
+      } catch {
+        showToast("Gagal memutar album saat ini.");
+      }
+    });
+    return card;
+  }
+
+  async function playMixImmediately(mix) {
+    showToast(`Menyiapkan ${mix.title}...`);
+    try {
+      const qs = new URLSearchParams({
+        id: mix.id || "",
+        title: mix.title || "",
+        artists: Array.isArray(mix.artists) ? mix.artists.join(",") : "",
+      });
+      const res = await fetch(`/api/mix?${qs.toString()}`);
+      const data = await res.json();
+      if (data?.tracks?.length > 0) {
+        engine.playTrackFromList(data.tracks[0], data.tracks, true);
+        recordHistory(data.tracks[0]);
+        syncPlaybackUI();
+        showToast(`Memutar ${mix.title} (${data.tracks.length} lagu)`);
+      }
+    } catch {
+      showToast("Gagal menyiapkan mix.");
+    }
+  }
+
+  async function playRadioImmediately(station) {
+    showToast(`Menyiapkan ${station.title}...`);
+    try {
+      const qs = new URLSearchParams();
+      if (station.playlistId) qs.set("playlistId", station.playlistId);
+      if (station.videoId) qs.set("videoId", station.videoId);
+      if (station.artist) qs.set("artist", station.artist);
+      if (station.title) qs.set("title", station.title);
+      const res = await fetch(`/api/radio?${qs.toString()}`);
+      const data = await res.json();
+      if (data?.tracks?.length > 0) {
+        engine.playTrackFromList(data.tracks[0], data.tracks, true);
+        recordHistory(data.tracks[0]);
+        syncPlaybackUI();
+        showToast(`Memutar ${station.title} (${data.tracks.length} lagu)`);
+      }
+    } catch {
+      showToast("Gagal menyiapkan radio station.");
+    }
+  }
+
+  function renderDiscoverShelves() {
+    const recentTracks = [...userState.likedTracks, ...userState.history].filter(
+      (t) => t && t.type === "youtube" && t.artist && !/youtube music|unknown/i.test(t.artist)
+    );
+    const favArtists = [...new Set(recentTracks.map((t) => String(t.artist).split(",")[0].trim()).filter(Boolean))];
+
+    const mixesToRender = [...(discoverData.topMixes || [])];
+    if (favArtists.length >= 2) {
+      mixesToRender.unshift({
+        id: "mix-daily-personal",
+        title: "Daily Mix 1",
+        tag: "FOR YOU",
+        accent: "#ff5c8a",
+        bg: "linear-gradient(145deg, #ff5c8a, #3b0764)",
+        artists: favArtists.slice(0, 4),
+        subtitle: `${favArtists.slice(0, 3).join(", ")} and more`,
+        artwork: recentTracks[0]?.artwork || "",
+      });
+    }
+
+    if (shelfTopMixes) {
+      shelfTopMixes.innerHTML = "";
+      mixesToRender.forEach((m) => shelfTopMixes.appendChild(createMixCard(m)));
+    }
+
+    const recStations = [...(discoverData.recommendedStations || [])];
+    if (favArtists[0] && !recStations.some((s) => s.artist.toLowerCase() === favArtists[0].toLowerCase())) {
+      recStations.unshift({
+        id: `station-user-${favArtists[0].toLowerCase()}`,
+        artist: favArtists[0],
+        title: `${favArtists[0]} Radio`,
+        subtitle: `Based on your listening · ${favArtists.slice(0, 3).join(", ")}`,
+        accent: "#ff5c8a",
+        bg: "linear-gradient(155deg, #ff85a8 0%, #7c1842 100%)",
+        artwork: recentTracks[0]?.artwork || "",
+        videoId: recentTracks[0]?.videoId || "",
+      });
+    }
+
+    if (shelfRecStations) {
+      shelfRecStations.innerHTML = "";
+      recStations.forEach((s) => shelfRecStations.appendChild(createRadioCard(s, "STATION")));
+    }
+
+    if (shelfPopularRadio) {
+      shelfPopularRadio.innerHTML = "";
+      (discoverData.popularRadio || []).forEach((r) => shelfPopularRadio.appendChild(createRadioCard(r, "RADIO")));
+    }
+
+    if (shelfPopularArtists) {
+      shelfPopularArtists.innerHTML = "";
+      (discoverData.popularArtists || []).forEach((a) => shelfPopularArtists.appendChild(createArtistCard(a)));
+    }
+
+    if (shelfPopularAlbums) {
+      shelfPopularAlbums.innerHTML = "";
+      (discoverData.popularAlbums || []).forEach((alb) => shelfPopularAlbums.appendChild(createAlbumCard(alb)));
+    }
+
+    renderHomeQuickAccess();
+  }
+
+  // ========================================================================
+  // 5B. DRILL-DOWN DETAIL PAGE (ARTIST, ALBUM, TOP MIX, RADIO STATION)
+  // ========================================================================
+
+  function pushDetailHistory(descriptor) {
+    if (activeTab !== "detail") {
+      detailHistory = [{ returnTab: activeTab }];
+    } else if (currentDetail) {
+      detailHistory.push(currentDetail);
+    }
+    currentDetail = descriptor;
+    switchTab("detail", { preserveDetailHistory: true });
+  }
+
+  function navigateDetailBack() {
+    if (activeTab !== "detail") return false;
+    const prev = detailHistory.pop();
+    if (!prev) {
+      switchTab("home");
+      return true;
+    }
+    if (prev.returnTab) {
+      currentDetail = null;
+      switchTab(prev.returnTab);
+      return true;
+    }
+    currentDetail = null;
+    if (prev.kind === "artist") openArtistDetail(prev.data, true);
+    else if (prev.kind === "album") openAlbumDetail(prev.data, true);
+    else if (prev.kind === "mix") openMixDetail(prev.data, true);
+    else if (prev.kind === "radio") openRadioDetail(prev.data, true);
+    else switchTab("home");
+    return true;
+  }
+
+  function setDetailLoadingState(kind, title, artwork, eyebrow) {
+    detailHero.className = `detail-hero is-${kind}`;
+    detailKindPill.textContent = eyebrow;
+    detailEyebrowText.textContent = eyebrow;
+    detailEyebrowText.hidden = kind === "artist";
+    detailVerifiedBadge.hidden = kind !== "artist";
+    detailTitle.textContent = title || "Memuat...";
+    detailSubtitleRow.innerHTML = `<span>Memuat daftar lagu &amp; detail...</span>`;
+    detailDesc.hidden = true;
+    detailRadioBtn.hidden = true;
+    detailSavePlBtn.hidden = true;
+    detailAlbumsSection.hidden = true;
+    detailSinglesSection.hidden = true;
+    detailRelatedSection.hidden = true;
+    detailTracksSection.hidden = false;
+    detailTracksList.innerHTML = `<li class="empty-state-box">Memuat data dari YouTube Music...</li>`;
+    const art = artwork || "assets/icon-512.png";
+    detailCoverImg.src = art;
+    detailHeroBg.style.backgroundImage = `url("${art}")`;
+  }
+
+  function bindDetailActionButtons(tracks, saveMeta = null, radioMeta = null) {
+    const safeTracks = Array.isArray(tracks) ? tracks : [];
+    detailPlayBtn.disabled = safeTracks.length === 0;
+    detailShuffleBtn.disabled = safeTracks.length === 0;
+
+    detailPlayBtn.onclick = () => {
+      if (safeTracks.length === 0) return;
+      engine.playTrackFromList(safeTracks[0], safeTracks, true);
+      recordHistory(safeTracks[0]);
+      syncPlaybackUI();
+    };
+
+    detailShuffleBtn.onclick = () => {
+      if (safeTracks.length === 0) return;
+      const shuffled = [...safeTracks].sort(() => Math.random() - 0.5);
+      engine.playTrackFromList(shuffled[0], shuffled, true);
+      recordHistory(shuffled[0]);
+      syncPlaybackUI();
+      showToast("Memutar secara acak (Shuffle)");
+    };
+
+    if (radioMeta) {
+      detailRadioBtn.hidden = false;
+      detailRadioBtn.onclick = () => openRadioDetail(radioMeta);
+    } else {
+      detailRadioBtn.hidden = true;
+    }
+
+    if (saveMeta && safeTracks.length > 0) {
+      detailSavePlBtn.hidden = false;
+      detailSavePlBtn.onclick = () => {
+        const pl = {
+          id: `pl-${Date.now()}`,
+          name: saveMeta.name || "Saved Collection",
+          color: saveMeta.color || PLAYLIST_GRADIENTS[userState.playlists.length % PLAYLIST_GRADIENTS.length],
+          cover: saveMeta.cover || safeTracks[0]?.artwork || "",
+          tracks: safeTracks.map(compactTrackForStorage).filter(Boolean),
+        };
+        userState.playlists.unshift(pl);
+        saveState();
+        renderRailPlaylists();
+        renderHomeQuickAccess();
+        showToast(`Disimpan "${pl.name}" (${pl.tracks.length} lagu) ke Library!`);
+      };
+    } else {
+      detailSavePlBtn.hidden = true;
+    }
+  }
+
+  async function openArtistDetail(artist, isBackNav = false) {
+    const reqId = ++detailRequestSeq;
+    const descriptor = { kind: "artist", data: artist };
+    if (!isBackNav) pushDetailHistory(descriptor);
+    else currentDetail = descriptor;
+
+    setDetailLoadingState("artist", artist.name || "Artist", artist.artwork, "Artist");
+
+    try {
+      const qs = new URLSearchParams();
+      if (artist.browseId || artist.id) qs.set("id", artist.browseId || artist.id);
+      if (artist.name) qs.set("name", artist.name);
+      const res = await fetch(`/api/artist?${qs.toString()}`);
+      if (reqId !== detailRequestSeq) return;
+      if (!res.ok) throw new Error("Not found");
+      const prof = await res.json();
+
+      detailTitle.textContent = prof.name;
+      detailCoverImg.src = prof.avatar || artist.artwork || "assets/icon-512.png";
+      detailHeroBg.style.backgroundImage = `url("${prof.banner || prof.avatar || "assets/icon-512.png"}")`;
+      detailSubtitleRow.innerHTML = `<span>${escapeHtml(prof.monthlyListeners || "Verified Artist")}</span>${
+        prof.albums?.length ? `<span>·</span><span>${prof.albums.length} Albums</span>` : ""
+      }${prof.singles?.length ? `<span>·</span><span>${prof.singles.length} Singles &amp; EPs</span>` : ""}`;
+      if (prof.description) {
+        detailDesc.textContent = prof.description;
+        detailDesc.hidden = false;
+      }
+
+      if (prof.topSongs?.[0]) setAmbientPaletteFromTrack(prof.topSongs[0]);
+
+      detailTracksKicker.textContent = "POPULAR";
+      detailTracksHeading.textContent = "Popular songs";
+      detailTracksList.innerHTML = "";
+      if (prof.topSongs?.length > 0) {
+        const frag = document.createDocumentFragment();
+        prof.topSongs.forEach((t, i) =>
+          frag.appendChild(createSongRow(t, prof.topSongs, { trackNumber: i + 1 }))
+        );
+        detailTracksList.appendChild(frag);
+      } else {
+        detailTracksList.innerHTML = `<li class="empty-state-box">Belum ada lagu populer tersedia.</li>`;
+      }
+
+      if (prof.albums?.length > 0) {
+        detailAlbumsSection.hidden = false;
+        detailAlbumsShelf.innerHTML = "";
+        prof.albums.forEach((alb) => detailAlbumsShelf.appendChild(createAlbumCard(alb)));
+      }
+
+      if (prof.singles?.length > 0) {
+        detailSinglesSection.hidden = false;
+        detailSinglesShelf.innerHTML = "";
+        prof.singles.forEach((sg) => detailSinglesShelf.appendChild(createAlbumCard(sg)));
+      }
+
+      if (prof.relatedArtists?.length > 0) {
+        detailRelatedSection.hidden = false;
+        detailRelatedShelf.innerHTML = "";
+        prof.relatedArtists.forEach((rel) => detailRelatedShelf.appendChild(createArtistCard(rel)));
+      }
+
+      bindDetailActionButtons(
+        prof.topSongs || [],
+        { name: `This Is ${prof.name}`, cover: prof.avatar },
+        {
+          title: `${prof.name} Radio`,
+          artist: prof.name,
+          playlistId: prof.radioId || "",
+          videoId: prof.topSongs?.[0]?.videoId || "",
+          artwork: prof.avatar || "",
+        }
+      );
+    } catch {
+      if (reqId !== detailRequestSeq) return;
+      detailTracksList.innerHTML = `<li class="empty-state-box">Gagal memuat halaman artis. Coba lagi sebentar.</li>`;
+    }
+  }
+
+  async function openAlbumDetail(album, isBackNav = false) {
+    const reqId = ++detailRequestSeq;
+    const descriptor = { kind: "album", data: album };
+    if (!isBackNav) pushDetailHistory(descriptor);
+    else currentDetail = descriptor;
+
+    setDetailLoadingState("album", album.title || "Album", album.artwork, album.albumType || "Album");
+
+    try {
+      const id = album.browseId || album.id || "";
+      const res = await fetch(`/api/album?id=${encodeURIComponent(id)}`);
+      if (reqId !== detailRequestSeq) return;
+      if (!res.ok) throw new Error("Not found");
+      const data = await res.json();
+
+      detailTitle.textContent = data.title;
+      detailEyebrowText.textContent = data.subtitle || "ALBUM";
+      detailCoverImg.src = data.artwork || album.artwork || "assets/icon-512.png";
+      detailHeroBg.style.backgroundImage = `url("${data.artwork || album.artwork || "assets/icon-512.png"}")`;
+
+      detailSubtitleRow.innerHTML = "";
+      const artBtn = document.createElement("button");
+      artBtn.type = "button";
+      artBtn.className = "detail-artist-chip";
+      artBtn.textContent = data.artist || album.artist || "Artist";
+      artBtn.addEventListener("click", () =>
+        openArtistDetail({ id: data.artistId || album.artistId || "", name: data.artist || album.artist, artwork: data.artwork })
+      );
+      detailSubtitleRow.appendChild(artBtn);
+      if (data.meta) {
+        const metaSpan = document.createElement("span");
+        metaSpan.textContent = `· ${data.meta}`;
+        detailSubtitleRow.appendChild(metaSpan);
+      }
+
+      if (data.tracks?.[0]) setAmbientPaletteFromTrack(data.tracks[0]);
+
+      detailTracksKicker.textContent = "ALBUM TRACKLIST";
+      detailTracksHeading.textContent = `${data.tracks?.length || 0} lagu`;
+      detailTracksList.innerHTML = "";
+      if (data.tracks?.length > 0) {
+        const frag = document.createDocumentFragment();
+        data.tracks.forEach((t, i) =>
+          frag.appendChild(createSongRow(t, data.tracks, { trackNumber: t.trackNumber || i + 1, hideArt: true }))
+        );
+        detailTracksList.appendChild(frag);
+      } else {
+        detailTracksList.innerHTML = `<li class="empty-state-box">Daftar lagu album tidak tersedia.</li>`;
+      }
+
+      bindDetailActionButtons(
+        data.tracks || [],
+        { name: `${data.title} — ${data.artist}`, cover: data.artwork },
+        data.tracks?.[0]
+          ? { title: `${data.title} Radio`, artist: data.artist, videoId: data.tracks[0].videoId, artwork: data.artwork }
+          : null
+      );
+    } catch {
+      if (reqId !== detailRequestSeq) return;
+      detailTracksList.innerHTML = `<li class="empty-state-box">Gagal memuat detail album. Coba lagi sebentar.</li>`;
+    }
+  }
+
+  async function openMixDetail(mix, isBackNav = false) {
+    const reqId = ++detailRequestSeq;
+    const descriptor = { kind: "mix", data: mix };
+    if (!isBackNav) pushDetailHistory(descriptor);
+    else currentDetail = descriptor;
+
+    setDetailLoadingState("mix", mix.title || "Top Mix", mix.artwork, mix.tag || "TOP MIX");
+
+    try {
+      const qs = new URLSearchParams({
+        id: mix.id || "",
+        title: mix.title || "",
+        artists: Array.isArray(mix.artists) ? mix.artists.join(",") : "",
+      });
+      const res = await fetch(`/api/mix?${qs.toString()}`);
+      if (reqId !== detailRequestSeq) return;
+      const data = await res.json();
+
+      detailTitle.textContent = data.title || mix.title;
+      const cover = mix.artwork || data.cover || "assets/icon-512.png";
+      detailCoverImg.src = cover;
+      detailHeroBg.style.backgroundImage = `url("${cover}")`;
+      detailSubtitleRow.innerHTML = `<span>${escapeHtml(data.subtitle || mix.subtitle || "")}</span><span>·</span><span>${data.tracks?.length || 0} lagu</span>`;
+
+      if (data.tracks?.[0]) setAmbientPaletteFromTrack(data.tracks[0]);
+
+      detailTracksKicker.textContent = "CURATED FOR YOU";
+      detailTracksHeading.textContent = "Mix tracklist";
+      detailTracksList.innerHTML = "";
+      if (data.tracks?.length > 0) {
+        const frag = document.createDocumentFragment();
+        data.tracks.forEach((t, i) => frag.appendChild(createSongRow(t, data.tracks, { trackNumber: i + 1 })));
+        detailTracksList.appendChild(frag);
+      } else {
+        detailTracksList.innerHTML = `<li class="empty-state-box">Gagal memuat lagu mix.</li>`;
+      }
+
+      bindDetailActionButtons(
+        data.tracks || [],
+        { name: data.title || mix.title, cover, color: mix.bg }
+      );
+    } catch {
+      if (reqId !== detailRequestSeq) return;
+      detailTracksList.innerHTML = `<li class="empty-state-box">Gagal memuat Top Mix. Coba lagi sebentar.</li>`;
+    }
+  }
+
+  async function openRadioDetail(station, isBackNav = false) {
+    const reqId = ++detailRequestSeq;
+    const descriptor = { kind: "radio", data: station };
+    if (!isBackNav) pushDetailHistory(descriptor);
+    else currentDetail = descriptor;
+
+    setDetailLoadingState("radio", station.title || "Radio Station", station.artwork, "RADIO STATION");
+
+    try {
+      const qs = new URLSearchParams();
+      if (station.playlistId) qs.set("playlistId", station.playlistId);
+      if (station.videoId) qs.set("videoId", station.videoId);
+      if (station.artist) qs.set("artist", station.artist);
+      if (station.title) qs.set("title", station.title);
+      const res = await fetch(`/api/radio?${qs.toString()}`);
+      if (reqId !== detailRequestSeq) return;
+      const data = await res.json();
+
+      detailTitle.textContent = data.title || station.title;
+      const cover = station.artwork || data.cover || "assets/icon-512.png";
+      detailCoverImg.src = cover;
+      detailHeroBg.style.backgroundImage = `url("${cover}")`;
+      detailSubtitleRow.innerHTML = `<span>${escapeHtml(data.subtitle || station.subtitle || "")}</span><span>·</span><span>${data.tracks?.length || 0} lagu</span>`;
+
+      if (data.tracks?.[0]) setAmbientPaletteFromTrack(data.tracks[0]);
+
+      detailTracksKicker.textContent = "ENDLESS RADIO";
+      detailTracksHeading.textContent = "Station queue";
+      detailTracksList.innerHTML = "";
+      if (data.tracks?.length > 0) {
+        const frag = document.createDocumentFragment();
+        data.tracks.forEach((t, i) => frag.appendChild(createSongRow(t, data.tracks, { trackNumber: i + 1 })));
+        detailTracksList.appendChild(frag);
+      } else {
+        detailTracksList.innerHTML = `<li class="empty-state-box">Radio station belum tersedia saat ini.</li>`;
+      }
+
+      bindDetailActionButtons(
+        data.tracks || [],
+        { name: data.title || station.title, cover, color: station.bg }
+      );
+    } catch {
+      if (reqId !== detailRequestSeq) return;
+      detailTracksList.innerHTML = `<li class="empty-state-box">Gagal memuat Radio Station. Coba lagi sebentar.</li>`;
+    }
+  }
+
   async function loadHomeFeeds() {
     heroGreetingTitle.textContent = getTimeGreeting();
     railProfileInitial.textContent = (userState.profileName[0] || "M").toUpperCase();
 
-    const [globalRes, indoRes, chillRes] = await Promise.allSettled([
+    renderShelfSkeletons(shelfTopMixes, 6, false);
+    renderShelfSkeletons(shelfRecStations, 6, false);
+    renderShelfSkeletons(shelfPopularRadio, 6, false);
+    renderShelfSkeletons(shelfPopularArtists, 6, true);
+    renderShelfSkeletons(shelfPopularAlbums, 6, false);
+    renderHomeQuickAccess();
+
+    const [discoverRes, globalRes, indoRes, chillRes] = await Promise.allSettled([
+      fetch("/api/discover").then((r) => r.json()),
       fetch("/api/youtube-search?q=" + encodeURIComponent("The Weeknd Billie Eilish") + "&limit=12").then((r) => r.json()),
       fetch("/api/youtube-search?q=" + encodeURIComponent("Tulus Hindia Bernadya") + "&limit=12").then((r) => r.json()),
       fetch("/api/youtube-search?q=" + encodeURIComponent("Nadin Amizah Frank Ocean") + "&limit=12").then((r) => r.json()),
       refreshPcLibrary(),
     ]);
+
+    if (discoverRes.status === "fulfilled" && discoverRes.value) {
+      discoverData = {
+        topMixes: Array.isArray(discoverRes.value.topMixes) ? discoverRes.value.topMixes : [],
+        recommendedStations: Array.isArray(discoverRes.value.recommendedStations) ? discoverRes.value.recommendedStations : [],
+        popularRadio: Array.isArray(discoverRes.value.popularRadio) ? discoverRes.value.popularRadio : [],
+        popularArtists: Array.isArray(discoverRes.value.popularArtists) ? discoverRes.value.popularArtists : [],
+        popularAlbums: Array.isArray(discoverRes.value.popularAlbums) ? discoverRes.value.popularAlbums : [],
+      };
+      renderDiscoverShelves();
+    }
 
     if (globalRes.status === "fulfilled" && Array.isArray(globalRes.value?.results)) {
       globalTracks = globalRes.value.results;
@@ -1147,7 +2005,7 @@
   }
 
   function setSearchFilter(filter, silent = false) {
-    searchFilter = filter === "songs" || filter === "local" ? filter : "all";
+    searchFilter = ["all", "songs", "artists", "albums", "local"].includes(filter) ? filter : "all";
     searchFilterBtns.forEach((b) => {
       const active = b.dataset.searchFilter === searchFilter;
       b.classList.toggle("is-active", active);
@@ -1157,14 +2015,27 @@
     if (searchFilter === "local") {
       searchStatusLine.textContent = "Filtering your PC music/ folder & local phone audio.";
       searchInput.placeholder = "Filter local music...";
+    } else if (searchFilter === "artists") {
+      searchStatusLine.textContent = "YouTube Music · Cari penyanyi & lihat semua albumnya.";
+      searchInput.placeholder = "Cari nama penyanyi (contoh: Hindia, Tulus, NIKI)...";
+    } else if (searchFilter === "albums") {
+      searchStatusLine.textContent = "YouTube Music · Cari album studio, EP, atau single.";
+      searchInput.placeholder = "Cari judul album atau penyanyi...";
     } else {
-      searchStatusLine.textContent = "YouTube Music · Cari judul lagu, artis, atau album.";
+      searchStatusLine.textContent = "YouTube Music · Cari lagu, penyanyi, atau album.";
       searchInput.placeholder = "Cari lagu, artis, atau album di YouTube Music...";
     }
 
     if (!silent) {
       const q = searchInput.value.trim();
-      if (q || searchFilter === "local") runSearch(q);
+      if (q || searchFilter === "local") {
+        if (searchResults.length > 0 || searchArtistResults.length > 0 || searchAlbumResults.length > 0) {
+          if (searchFilter === "local") runSearch(q);
+          else renderSearchResults();
+        } else {
+          runSearch(q);
+        }
+      }
     }
   }
 
@@ -1186,19 +2057,23 @@
     searchResultsWrap.hidden = false;
     searchBackMoodsBtn.hidden = false;
     searchResultsHeading.textContent = customHeading || (q ? `Results for "${q}"` : "Local Music");
-    searchResultsList.innerHTML = `<li class="empty-state-box">Searching...</li>`;
+    if (searchArtistsSection) searchArtistsSection.hidden = true;
+    if (searchAlbumsSection) searchAlbumsSection.hidden = true;
+    if (searchSongsSection) searchSongsSection.hidden = false;
+    searchResultsList.innerHTML = `<li class="empty-state-box">Mencari lagu, artis &amp; album...</li>`;
 
     try {
-      let results = [];
       if (searchFilter === "local") {
         await refreshPcLibrary();
         const combined = [...uploadedTracks, ...pcTracks];
         const ql = q.toLowerCase();
-        results = ql
+        searchResults = ql
           ? combined.filter((t) => t.title.toLowerCase().includes(ql) || t.artist.toLowerCase().includes(ql))
           : combined;
+        searchArtistResults = [];
+        searchAlbumResults = [];
       } else {
-        const res = await fetch(`/api/youtube-search?q=${encodeURIComponent(q)}&limit=18`, {
+        const res = await fetch(`/api/search-catalog?q=${encodeURIComponent(q)}&limit=16`, {
           signal: searchAbort.signal,
         });
         const data = await res.json();
@@ -1209,33 +2084,73 @@
                 (t) => t.title.toLowerCase().includes(ql) || t.artist.toLowerCase().includes(ql)
               )
             : [];
-        results = [...localHits, ...(data.results || [])];
+        searchResults = [...localHits, ...(data.songs || [])];
+        searchArtistResults = Array.isArray(data.artists) ? data.artists : [];
+        searchAlbumResults = Array.isArray(data.albums) ? data.albums : [];
       }
 
-      searchResults = results;
       searchLoading = false;
       renderSearchResults();
     } catch (err) {
       if (err.name === "AbortError") return;
       searchLoading = false;
       searchResults = [];
+      searchArtistResults = [];
+      searchAlbumResults = [];
       renderSearchResults();
     }
   }
 
   function renderSearchResults() {
     searchResultsList.innerHTML = "";
+    if (searchArtistsShelf) searchArtistsShelf.innerHTML = "";
+    if (searchAlbumsShelf) searchAlbumsShelf.innerHTML = "";
+
     if (searchLoading) {
-      searchResultsList.innerHTML = `<li class="empty-state-box">Searching...</li>`;
+      if (searchArtistsSection) searchArtistsSection.hidden = true;
+      if (searchAlbumsSection) searchAlbumsSection.hidden = true;
+      if (searchSongsSection) searchSongsSection.hidden = false;
+      searchResultsList.innerHTML = `<li class="empty-state-box">Mencari...</li>`;
       return;
     }
-    if (searchResults.length === 0) {
-      searchResultsList.innerHTML = `<li class="empty-state-box">No tracks found. Try another song title or artist name.</li>`;
-      return;
+
+    const showArtists = (searchFilter === "all" || searchFilter === "artists") && searchArtistResults.length > 0;
+    const showAlbums = (searchFilter === "all" || searchFilter === "albums") && searchAlbumResults.length > 0;
+    const showSongs = searchFilter === "all" || searchFilter === "songs" || searchFilter === "local";
+
+    if (searchArtistsSection) {
+      searchArtistsSection.hidden = !showArtists;
+      if (showArtists && searchArtistsShelf) {
+        searchArtistResults.forEach((a) => searchArtistsShelf.appendChild(createArtistCard(a)));
+      }
     }
-    const frag = document.createDocumentFragment();
-    searchResults.forEach((t) => frag.appendChild(createSongRow(t, searchResults)));
-    searchResultsList.appendChild(frag);
+
+    if (searchAlbumsSection) {
+      searchAlbumsSection.hidden = !showAlbums;
+      if (showAlbums && searchAlbumsShelf) {
+        searchAlbumResults.forEach((alb) => searchAlbumsShelf.appendChild(createAlbumCard(alb)));
+      }
+    }
+
+    if (searchSongsSection) {
+      searchSongsSection.hidden = !showSongs && (showArtists || showAlbums);
+    }
+    if (searchSongsLabel) {
+      searchSongsLabel.hidden = !(showSongs && (showArtists || showAlbums));
+    }
+
+    if (showSongs) {
+      if (searchResults.length === 0) {
+        searchResultsList.innerHTML = `<li class="empty-state-box">Tidak ada lagu ditemukan. Coba judul lagu atau artis lain.</li>`;
+      } else {
+        const frag = document.createDocumentFragment();
+        searchResults.forEach((t) => frag.appendChild(createSongRow(t, searchResults)));
+        searchResultsList.appendChild(frag);
+      }
+    } else if (!showArtists && !showAlbums) {
+      if (searchSongsSection) searchSongsSection.hidden = false;
+      searchResultsList.innerHTML = `<li class="empty-state-box">Tidak ada hasil untuk filter ini. Coba kata kunci lain.</li>`;
+    }
   }
 
   // ========================================================================
@@ -2010,8 +2925,40 @@
   fpAddPlBtn.addEventListener("click", () => openAddToPlaylistDialog(engine.currentTrack));
   fpVideoToggle.addEventListener("click", () => {
     fpVideoActive = !fpVideoActive;
+    engine.setAndroidVideoMode?.(fpVideoActive);
     syncPlaybackUI();
   });
+
+  [fpSongArtist, fpCompactArtist].filter(Boolean).forEach((el) => {
+    el.style.cursor = "pointer";
+    el.title = "Buka halaman artis & album";
+    el.addEventListener("click", () => {
+      const tr = engine.currentTrack;
+      if (!tr || tr.type !== "youtube" || !tr.artist) return;
+      const primary = String(tr.artist).split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0].trim();
+      if (!primary || /youtube music|mosa ensemble/i.test(primary)) return;
+      closeFullPlayer();
+      openArtistDetail({ id: tr.artistId || "", name: primary, artwork: tr.artwork || "" });
+    });
+  });
+
+  homeFilterBtns.forEach((b) =>
+    b.addEventListener("click", () => applyHomeFilter(b.dataset.homeFilter))
+  );
+
+  document.querySelectorAll(".shelf-nav-btn[data-shelf-scroll]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = document.getElementById(btn.dataset.shelfScroll);
+      if (!target) return;
+      const dir = Number(btn.dataset.dir) || 1;
+      const step = Math.max(360, Math.round(target.clientWidth * 0.78));
+      target.scrollBy({ left: dir * step });
+    });
+  });
+
+  if (detailBackBtn) {
+    detailBackBtn.addEventListener("click", () => navigateDetailBack());
+  }
   fpPanelTabs.forEach((b) => b.addEventListener("click", () => setFpDesktopPanel(b.dataset.fpPanel)));
 
   fpSeekSlider.addEventListener("pointerdown", () => {
@@ -3190,6 +4137,7 @@
   function pushAndroidMediaState(force = false) {
     const bridge = window.MosaAndroid;
     if (!bridge || typeof bridge.updatePlayback !== "function") return;
+    if (engine.androidNativeActive) return;
     const track = engine.currentTrack;
     if (!track) return;
     const info = engine.getTimeInfo();
@@ -3213,6 +4161,30 @@
     } catch {}
   }
 
+  function refreshAndroidBatteryUI() {
+    const bridge = window.MosaAndroid;
+    if (!bridge || !androidBgCard) return;
+    androidBgCard.hidden = false;
+    const hasNative = engine.hasNativeAndroidEngine();
+    if (androidBgBadge) {
+      androidBgBadge.textContent = hasNative ? "Native ExoPlayer · Aktif" : "APK Lama — Perlu Update v1.0.8";
+    }
+    try {
+      const exempt = typeof bridge.isIgnoringBatteryOptimizations === "function"
+        ? Boolean(bridge.isIgnoringBatteryOptimizations())
+        : false;
+      if (androidBatteryStatus) {
+        androidBatteryStatus.textContent = exempt
+          ? "Sudah diizinkan — latar belakang tidak dibatasi baterai."
+          : "Ketuk Izinkan agar HP tidak mematikan musik saat layar mati / buka app lain.";
+      }
+      if (androidBatteryBtn) {
+        androidBatteryBtn.textContent = exempt ? "Aktif ✓" : "Izinkan";
+        androidBatteryBtn.disabled = exempt;
+      }
+    } catch {}
+  }
+
   function initAndroidMediaBridge() {
     window.__mosaAndroidMediaAction = (action) => {
       if (action === "play") {
@@ -3231,6 +4203,48 @@
       syncPlaybackUI();
       pushAndroidMediaState(true);
     };
+
+    window.__mosaAndroidState = (stateJson) => {
+      const prevId = engine.currentTrack?.id;
+      engine.syncFromAndroidNative(stateJson);
+      if (engine.currentTrack && engine.currentTrack.id !== prevId) {
+        recordHistory(engine.currentTrack);
+      }
+      syncPlaybackUI();
+    };
+
+    window.__mosaAndroidNativeFallback = (videoId) => {
+      engine.handleAndroidNativeFallback(videoId);
+      syncPlaybackUI();
+    };
+
+    window.__mosaAndroidHandleBack = () => {
+      if (fullPlayerOpen) {
+        closeFullPlayer();
+        return true;
+      }
+      if (activeTab === "detail") {
+        return navigateDetailBack();
+      }
+      return false;
+    };
+
+    if (androidBatteryBtn && window.MosaAndroid?.requestBatteryExemption) {
+      androidBatteryBtn.addEventListener("click", () => {
+        try {
+          window.MosaAndroid.requestBatteryExemption();
+          window.setTimeout(refreshAndroidBatteryUI, 1500);
+        } catch {}
+      });
+    }
+
+    refreshAndroidBatteryUI();
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        refreshAndroidBatteryUI();
+        try { window.MosaAndroid?.syncStateNow?.(); } catch {}
+      }
+    });
   }
 
   // ========================================================================

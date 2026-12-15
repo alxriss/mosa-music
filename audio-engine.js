@@ -250,6 +250,15 @@ class MosaAudioEngine {
     this.altAttemptCounts = new Map();
     this.isFindingAlt = false;
 
+    // Native Android ExoPlayer Foreground Service bridge (v1.0.8+ APK)
+    this.androidNativeActive = false;
+    this.androidVideoMode = false;
+    this.androidNativePos = 0;
+    this.androidNativeDur = 0;
+    this.androidNativeLastTickMs = 0;
+    this.androidFallbackIds = new Set();
+    this.androidPendingSeekSec = 0;
+
     // Persistent DOM-attached native <audio> element (kept OUTSIDE AudioContext so iOS Safari
     // & Android Chrome keep playing seamlessly when opening WhatsApp, switching tabs, or locking screen!)
     this.audioEl = this.createNativeAudioElement();
@@ -300,8 +309,200 @@ class MosaAudioEngine {
     return Boolean(track && (track.type === "file" || track.type === "stream" || track.type === "synth"));
   }
 
+  hasNativeAndroidEngine() {
+    try {
+      return Boolean(
+        window.MosaAndroid &&
+        typeof window.MosaAndroid.playNativeQueue === "function" &&
+        window.MosaAndroid.isNativeAudioAvailable?.()
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  shouldUseAndroidNative(track = this.currentTrack) {
+    return Boolean(
+      this.hasNativeAndroidEngine() &&
+      !this.androidVideoMode &&
+      track &&
+      track.type === "youtube" &&
+      track.videoId &&
+      !this.androidFallbackIds.has(track.videoId)
+    );
+  }
+
   isBackgroundSafe(track = this.currentTrack) {
-    return this.isNativeAudioTrack(track);
+    return this.isNativeAudioTrack(track) || this.shouldUseAndroidNative(track);
+  }
+
+  serializeQueueForAndroid(list) {
+    const arr = (Array.isArray(list) && list.length > 0 ? list : [this.currentTrack]).filter(Boolean).slice(0, 80);
+    return arr.map((t) => ({
+      id: t.id || "",
+      videoId: t.videoId || "",
+      title: t.title || "Mosa Music",
+      artist: t.artist || "Mosa Music",
+      album: t.album || "Mosa Music",
+      artwork: t.artwork || "",
+      duration: Math.max(0, Math.round(Number(t.duration) || 0)),
+      type: t.type || "youtube",
+      url: t.url || "",
+    }));
+  }
+
+  startAndroidNativeQueue(autoPlay = true, seekSec = 0) {
+    const track = this.currentTrack;
+    if (!track || !this.hasNativeAndroidEngine()) return false;
+    const list = this.activeList.length > 0 ? this.activeList : this.savedQueue;
+    const compact = this.serializeQueueForAndroid(list);
+    let idx = compact.findIndex((t) => t.id === track.id || (track.videoId && t.videoId === track.videoId));
+    if (idx === -1) {
+      compact.unshift({
+        id: track.id || "",
+        videoId: track.videoId || "",
+        title: track.title || "Mosa Music",
+        artist: track.artist || "Mosa Music",
+        album: track.album || "Mosa Music",
+        artwork: track.artwork || "",
+        duration: Math.max(0, Math.round(Number(track.duration) || 0)),
+        type: track.type || "youtube",
+        url: track.url || "",
+      });
+      idx = 0;
+    }
+    this.audioEl.pause();
+    this.pauseYouTubeOnly();
+    this.androidNativeActive = true;
+    this.androidNativePos = Math.max(0, seekSec || 0);
+    this.androidNativeDur = Number(track.duration) || 0;
+    this.androidNativeLastTickMs = Date.now();
+    this.androidPendingSeekSec = seekSec > 1 ? seekSec : 0;
+    this.isBuffering = autoPlay;
+    this.isPlaying = autoPlay;
+    try {
+      window.MosaAndroid.nativeSetVolume?.(this.volume, this.muted);
+      window.MosaAndroid.playNativeQueue(
+        JSON.stringify(compact),
+        idx,
+        Boolean(autoPlay),
+        Boolean(this.shuffle),
+        this.repeatMode
+      );
+    } catch {
+      this.androidNativeActive = false;
+      return false;
+    }
+    if (this.onStateChange) this.onStateChange();
+    return true;
+  }
+
+  syncFromAndroidNative(rawState) {
+    let st = rawState;
+    if (typeof rawState === "string") {
+      try {
+        st = JSON.parse(rawState);
+      } catch {
+        return;
+      }
+    }
+    if (!st || typeof st !== "object") return;
+    if (!st.nativeMode) {
+      if (this.androidNativeActive) {
+        this.androidNativeActive = false;
+        this.isPlaying = false;
+        this.isBuffering = false;
+        if (this.onStateChange) this.onStateChange();
+      }
+      return;
+    }
+
+    this.androidNativeActive = true;
+    this.isPlaying = Boolean(st.isPlaying);
+    this.isBuffering = Boolean(st.isBuffering);
+    this.androidNativePos = Math.max(0, Number(st.currentSec) || 0);
+    if (Number(st.durationSec) > 0) {
+      this.androidNativeDur = Number(st.durationSec);
+    }
+    this.androidNativeLastTickMs = Date.now();
+
+    if (st.trackId && this.currentTrackObj?.id !== st.trackId) {
+      const found =
+        this.activeList.find((t) => t.id === st.trackId || (st.videoId && t.videoId === st.videoId)) ||
+        this.savedQueue.find((t) => t.id === st.trackId || (st.videoId && t.videoId === st.videoId));
+      if (found) {
+        this.currentTrackObj = found;
+      } else if (st.videoId) {
+        this.currentTrackObj = {
+          id: st.trackId,
+          videoId: st.videoId,
+          title: st.title || "Mosa Music",
+          artist: st.artist || "Mosa Music",
+          album: st.album || "Mosa Music",
+          artwork: st.artwork || "",
+          duration: Math.round(this.androidNativeDur || 0),
+          type: "youtube",
+          source: "youtube",
+        };
+      }
+    }
+    if (this.currentTrackObj && this.androidNativeDur > 0) {
+      this.currentTrackObj.duration = Math.round(this.androidNativeDur);
+    }
+
+    if (this.androidPendingSeekSec > 1 && this.isPlaying && !this.isBuffering) {
+      const targetSec = this.androidPendingSeekSec;
+      this.androidPendingSeekSec = 0;
+      try {
+        window.MosaAndroid.nativeSeekTo?.(targetSec);
+      } catch {}
+    }
+
+    if (this.onStateChange) this.onStateChange();
+  }
+
+  handleAndroidNativeFallback(videoId) {
+    if (videoId) this.androidFallbackIds.add(videoId);
+    this.androidNativeActive = false;
+    if (this.currentTrackObj?.type === "youtube" && (!videoId || this.currentTrackObj.videoId === videoId)) {
+      this.play();
+    }
+  }
+
+  setAndroidVideoMode(enabled) {
+    const next = Boolean(enabled);
+    if (!this.hasNativeAndroidEngine() || this.androidVideoMode === next) return;
+    const wasPlaying = this.isPlaying;
+    const curSec = this.getTimeInfo().current || 0;
+    this.androidVideoMode = next;
+    const track = this.currentTrackObj;
+    if (!track || track.type !== "youtube") return;
+
+    if (next) {
+      // Switch from Native ExoPlayer -> YouTube IFrame for Video viewing
+      if (this.androidNativeActive) {
+        this.androidNativeActive = false;
+        try {
+          window.MosaAndroid.nativeStopForWebView?.();
+        } catch {}
+      }
+      if (wasPlaying) {
+        this.play();
+        if (curSec > 2) {
+          window.setTimeout(() => {
+            if (this.ytPlayer && this.ytReady) {
+              try { this.ytPlayer.seekTo(curSec, true); } catch {}
+            }
+          }, 850);
+        }
+      }
+    } else {
+      // Switch back from YouTube IFrame -> Native ExoPlayer for uninterrupted background playback
+      this.pauseYouTubeOnly();
+      if (wasPlaying && this.shouldUseAndroidNative(track)) {
+        this.startAndroidNativeQueue(true, curSec);
+      }
+    }
   }
 
   resolveTrackAudioUrl(track) {
@@ -667,6 +868,9 @@ class MosaAudioEngine {
     if (this.muted && this.volume > 0) this.muted = false;
     this.audioEl.volume = this.volume;
     this.audioEl.muted = this.muted;
+    if (this.hasNativeAndroidEngine()) {
+      try { window.MosaAndroid.nativeSetVolume?.(this.volume, this.muted); } catch {}
+    }
     if (this.ytPlayer && this.ytReady) {
       if (this.muted) this.ytPlayer.mute();
       else this.ytPlayer.unMute();
@@ -677,6 +881,9 @@ class MosaAudioEngine {
   toggleMute() {
     this.muted = !this.muted;
     this.audioEl.muted = this.muted;
+    if (this.hasNativeAndroidEngine()) {
+      try { window.MosaAndroid.nativeSetVolume?.(this.volume, this.muted); } catch {}
+    }
     if (this.ytPlayer && this.ytReady) {
       if (this.muted) this.ytPlayer.mute();
       else this.ytPlayer.unMute();
@@ -695,13 +902,31 @@ class MosaAudioEngine {
   stopAllEngines() {
     this.audioEl.pause();
     this.pauseYouTubeOnly();
+    if (this.androidNativeActive) {
+      this.androidNativeActive = false;
+      try { window.MosaAndroid.nativeStopForWebView?.(); } catch {}
+    }
   }
 
   play() {
     const track = this.currentTrack;
     if (!track) return;
 
+    if (this.shouldUseAndroidNative(track)) {
+      if (this.androidNativeActive) {
+        this.isPlaying = true;
+        try { window.MosaAndroid.nativePlay?.(); } catch {}
+        if (this.onStateChange) this.onStateChange();
+        return;
+      }
+      if (this.startAndroidNativeQueue(true, 0)) return;
+    }
+
     if (track.type === "youtube") {
+      if (this.androidNativeActive) {
+        this.androidNativeActive = false;
+        try { window.MosaAndroid.nativeStopForWebView?.(); } catch {}
+      }
       this.audioEl.pause();
       this.initYouTubeApi(this.ytMountId);
       this.isBuffering = true;
@@ -759,6 +984,11 @@ class MosaAudioEngine {
   pause() {
     this.isPlaying = false;
     this.isBuffering = false;
+    if (this.androidNativeActive) {
+      try { window.MosaAndroid.nativePause?.(); } catch {}
+      if (this.onStateChange) this.onStateChange();
+      return;
+    }
     this.stopAllEngines();
     this.syncMediaSession(true);
     if (this.onStateChange) this.onStateChange();
@@ -796,6 +1026,16 @@ class MosaAudioEngine {
 
     this.currentTrackObj = track;
 
+    if (this.shouldUseAndroidNative(track)) {
+      if (autoPlay) {
+        this.startAndroidNativeQueue(true, 0);
+      } else {
+        this.androidNativeActive = false;
+        if (this.onStateChange) this.onStateChange();
+      }
+      return;
+    }
+
     if (nextIsNative) {
       const resolvedUrl = this.resolveTrackAudioUrl(track);
       this.audioEl.loop = track.type === "synth" && this.repeatMode !== "all";
@@ -817,6 +1057,9 @@ class MosaAudioEngine {
 
   toggleShuffle() {
     this.shuffle = !this.shuffle;
+    if (this.hasNativeAndroidEngine()) {
+      try { window.MosaAndroid.nativeSetModes?.(this.shuffle, this.repeatMode); } catch {}
+    }
     if (this.onStateChange) this.onStateChange();
     return this.shuffle;
   }
@@ -826,11 +1069,20 @@ class MosaAudioEngine {
     if (this.currentTrackObj?.type === "synth") {
       this.audioEl.loop = this.repeatMode !== "all";
     }
+    if (this.hasNativeAndroidEngine()) {
+      try { window.MosaAndroid.nativeSetModes?.(this.shuffle, this.repeatMode); } catch {}
+    }
     if (this.onStateChange) this.onStateChange();
     return this.repeatMode;
   }
 
   stepTrack(delta, fromTrackEnd = false) {
+    if (this.androidNativeActive && !fromTrackEnd) {
+      try {
+        window.MosaAndroid.nativeStep?.(delta >= 0 ? 1 : -1);
+        return;
+      } catch {}
+    }
     const list = this.activeList.length > 0 ? this.activeList : this.savedQueue;
     if (list.length === 0) return;
 
@@ -892,6 +1144,16 @@ class MosaAudioEngine {
   seek(ratio) {
     const clamped = Math.max(0, Math.min(1, ratio));
     const track = this.currentTrack;
+    if (this.androidNativeActive) {
+      const dur = this.androidNativeDur || track?.duration || 0;
+      if (dur > 0) {
+        const target = clamped * dur;
+        this.androidNativePos = target;
+        this.androidNativeLastTickMs = Date.now();
+        try { window.MosaAndroid.nativeSeekTo?.(target); } catch {}
+      }
+      return;
+    }
     if (track.type === "youtube") {
       if (this.ytPlayer && this.ytReady) {
         const dur = this.ytPlayer.getDuration?.() || track.duration || 0;
@@ -910,6 +1172,20 @@ class MosaAudioEngine {
   getTimeInfo() {
     const track = this.currentTrack;
     if (!track) return { current: 0, duration: 0, ratio: 0 };
+
+    if (this.androidNativeActive) {
+      const dur = this.androidNativeDur || track.duration || 0;
+      const elapsed =
+        this.isPlaying && !this.isBuffering && this.androidNativeLastTickMs > 0
+          ? Math.max(0, (Date.now() - this.androidNativeLastTickMs) / 1000)
+          : 0;
+      const cur = dur > 0 ? Math.min(dur, this.androidNativePos + elapsed) : this.androidNativePos + elapsed;
+      return {
+        current: Math.max(0, cur),
+        duration: dur,
+        ratio: dur > 0 ? clampVal(cur / dur) : 0,
+      };
+    }
 
     if (track.type === "youtube") {
       if (this.ytPlayer && this.ytReady) {

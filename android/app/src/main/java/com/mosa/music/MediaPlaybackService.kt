@@ -5,34 +5,66 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.media.AudioAttributes
-import android.media.AudioFocusRequest
-import android.media.AudioManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
+import androidx.annotation.OptIn
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.media.app.NotificationCompat.MediaStyle
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import org.json.JSONArray
+import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
+import kotlin.random.Random
 
+@OptIn(UnstableApi::class)
 class MediaPlaybackService : Service() {
+
+    data class NativeTrack(
+        val id: String,
+        val videoId: String,
+        val title: String,
+        val artist: String,
+        val album: String,
+        val artwork: String,
+        val durationSec: Int,
+        val type: String,
+        val url: String
+    )
 
     companion object {
         const val CHANNEL_ID = "mosa_music_playback"
         const val NOTIFICATION_ID = 4102
+
+        const val ACTION_PLAY_QUEUE = "com.mosa.music.ACTION_PLAY_QUEUE"
+        const val ACTION_NATIVE_PLAY = "com.mosa.music.ACTION_NATIVE_PLAY"
+        const val ACTION_NATIVE_PAUSE = "com.mosa.music.ACTION_NATIVE_PAUSE"
+        const val ACTION_NATIVE_SEEK = "com.mosa.music.ACTION_NATIVE_SEEK"
+        const val ACTION_NATIVE_STEP = "com.mosa.music.ACTION_NATIVE_STEP"
+        const val ACTION_NATIVE_VOLUME = "com.mosa.music.ACTION_NATIVE_VOLUME"
+        const val ACTION_NATIVE_MODES = "com.mosa.music.ACTION_NATIVE_MODES"
+        const val ACTION_PAUSE_FOR_WEBVIEW = "com.mosa.music.ACTION_PAUSE_FOR_WEBVIEW"
 
         const val ACTION_UPDATE = "com.mosa.music.ACTION_UPDATE"
         const val ACTION_TOGGLE = "com.mosa.music.ACTION_TOGGLE"
@@ -41,6 +73,16 @@ class MediaPlaybackService : Service() {
         const val ACTION_NEXT = "com.mosa.music.ACTION_NEXT"
         const val ACTION_PREV = "com.mosa.music.ACTION_PREV"
         const val ACTION_STOP = "com.mosa.music.ACTION_STOP"
+
+        const val EXTRA_QUEUE_JSON = "queue_json"
+        const val EXTRA_START_INDEX = "start_index"
+        const val EXTRA_AUTO_PLAY = "auto_play"
+        const val EXTRA_SHUFFLE = "shuffle"
+        const val EXTRA_REPEAT_MODE = "repeat_mode"
+        const val EXTRA_SEEK_MS = "seek_ms"
+        const val EXTRA_STEP_DELTA = "step_delta"
+        const val EXTRA_VOLUME = "volume"
+        const val EXTRA_MUTED = "muted"
 
         const val EXTRA_TITLE = "title"
         const val EXTRA_ARTIST = "artist"
@@ -51,15 +93,45 @@ class MediaPlaybackService : Service() {
         const val EXTRA_POSITION_MS = "position_ms"
 
         @Volatile
-        var actionListener: ((String) -> Unit)? = null
+        private var instance: MediaPlaybackService? = null
+
+        @Volatile
+        var webActionListener: ((String) -> Unit)? = null
+
+        @Volatile
+        var uiStateListener: ((String) -> Unit)? = null
+
+        @Volatile
+        var fallbackListener: ((String) -> Unit)? = null
+
+        fun isServicePlaying(): Boolean {
+            val svc = instance ?: return false
+            return svc.isPlaying || svc.isBuffering
+        }
+
+        fun pushStateToUi() {
+            instance?.mainHandler?.post {
+                instance?.emitStateToUi(force = true)
+            }
+        }
     }
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val extractExecutor = Executors.newSingleThreadExecutor()
+    private val artExecutor = Executors.newSingleThreadExecutor()
 
     private lateinit var mediaSession: MediaSessionCompat
     private lateinit var notificationManager: NotificationManager
-    private lateinit var audioManager: AudioManager
-    private var audioFocusRequest: AudioFocusRequest? = null
-    private var wakeLock: PowerManager.WakeLock? = null
-    private val artExecutor = Executors.newSingleThreadExecutor()
+    private lateinit var exoPlayer: ExoPlayer
+    private var webFallbackWakeLock: PowerManager.WakeLock? = null
+
+    private var nativeMode = false
+    private val queue = mutableListOf<NativeTrack>()
+    private var currentIndex = 0
+    private var shuffle = false
+    private var repeatMode = "off" // "off" | "all" | "one"
+    private var volume = 0.85f
+    private var muted = false
 
     private var curTitle = "Mosa Music"
     private var curArtist = "Mosa Music"
@@ -67,208 +139,589 @@ class MediaPlaybackService : Service() {
     private var curArtworkUrl = ""
     private var curArtworkBitmap: Bitmap? = null
     private var isPlaying = false
+    private var isBuffering = false
     private var durationMs = 0L
     private var positionMs = 0L
-    private var noisyRegistered = false
 
-    private val becomingNoisyReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && isPlaying) {
-                actionListener?.invoke("pause")
-            }
-        }
-    }
+    private var playGeneration = 0L
+    private var retriedCurrentTrack = false
+    private var consecutiveErrors = 0
+    private var foregroundActive = false
 
-    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
-        when (focusChange) {
-            AudioManager.AUDIOFOCUS_LOSS,
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                if (isPlaying) actionListener?.invoke("pause")
+    private val progressTicker = object : Runnable {
+        override fun run() {
+            if (nativeMode && (isPlaying || isBuffering)) {
+                positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                val dur = exoPlayer.duration
+                if (dur != C.TIME_UNSET && dur > 0L) {
+                    durationMs = dur
+                }
+                if (uiStateListener != null) {
+                    emitStateToUi(force = false)
+                }
+                mainHandler.postDelayed(this, 500L)
             }
         }
     }
 
     override fun onCreate() {
         super.onCreate()
+        instance = this
         notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         createChannel()
 
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MosaMusic:PlaybackWakeLock").apply {
+        webFallbackWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MosaMusic:WebFallbackWakeLock").apply {
             setReferenceCounted(false)
         }
+
+        val audioAttrs = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
+
+        exoPlayer = ExoPlayer.Builder(this)
+            .setAudioAttributes(audioAttrs, /* handleAudioFocus = */ true)
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build()
+
+        exoPlayer.volume = volume
+        exoPlayer.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (!nativeMode) return
+                when (playbackState) {
+                    Player.STATE_BUFFERING -> {
+                        isBuffering = true
+                        updateSessionAndNotification()
+                        emitStateToUi(force = true)
+                    }
+                    Player.STATE_READY -> {
+                        isBuffering = false
+                        consecutiveErrors = 0
+                        val dur = exoPlayer.duration
+                        if (dur != C.TIME_UNSET && dur > 0L) {
+                            durationMs = dur
+                        }
+                        isPlaying = exoPlayer.isPlaying
+                        updateSessionAndNotification()
+                        emitStateToUi(force = true)
+                        if (isPlaying) startProgressTicker()
+                    }
+                    Player.STATE_ENDED -> {
+                        isBuffering = false
+                        handleNativeTrackEnded()
+                    }
+                    Player.STATE_IDLE -> {
+                        isBuffering = false
+                    }
+                }
+            }
+
+            override fun onIsPlayingChanged(playing: Boolean) {
+                if (!nativeMode) return
+                isPlaying = playing
+                if (playing) {
+                    isBuffering = false
+                    startProgressTicker()
+                } else {
+                    stopProgressTicker()
+                }
+                positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                updateSessionAndNotification()
+                emitStateToUi(force = true)
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                if (!nativeMode) return
+                handleNativePlaybackError()
+            }
+        })
 
         mediaSession = MediaSessionCompat(this, "MosaMusicSession").apply {
             setCallback(object : MediaSessionCompat.Callback() {
                 override fun onPlay() {
-                    actionListener?.invoke("play")
+                    handleMediaButton("play")
                 }
 
                 override fun onPause() {
-                    actionListener?.invoke("pause")
+                    handleMediaButton("pause")
                 }
 
                 override fun onSkipToNext() {
-                    actionListener?.invoke("next")
+                    handleMediaButton("next")
                 }
 
                 override fun onSkipToPrevious() {
-                    actionListener?.invoke("prev")
+                    handleMediaButton("prev")
+                }
+
+                override fun onSeekTo(pos: Long) {
+                    if (nativeMode) {
+                        seekNative(pos)
+                    }
                 }
 
                 override fun onStop() {
-                    actionListener?.invoke("pause")
                     stopPlaybackService()
                 }
             })
             isActive = true
         }
-
-        try {
-            val filter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                registerReceiver(becomingNoisyReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            } else {
-                registerReceiver(becomingNoisyReceiver, filter)
-            }
-            noisyRegistered = true
-        } catch (_: Exception) {}
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
-            ACTION_TOGGLE -> {
-                actionListener?.invoke("toggle")
-                return START_STICKY
+        val action = intent?.action
+        when (action) {
+            ACTION_PLAY_QUEUE -> {
+                val json = intent.getStringExtra(EXTRA_QUEUE_JSON) ?: "[]"
+                val idx = intent.getIntExtra(EXTRA_START_INDEX, 0)
+                val autoPlay = intent.getBooleanExtra(EXTRA_AUTO_PLAY, true)
+                shuffle = intent.getBooleanExtra(EXTRA_SHUFFLE, shuffle)
+                repeatMode = intent.getStringExtra(EXTRA_REPEAT_MODE) ?: repeatMode
+                loadAndPlayNativeQueue(json, idx, autoPlay)
             }
-            ACTION_PLAY -> {
-                actionListener?.invoke("play")
-                return START_STICKY
+            ACTION_NATIVE_PLAY -> {
+                if (nativeMode) resumeOrStartNative() else webActionListener?.invoke("play")
             }
-            ACTION_PAUSE -> {
-                actionListener?.invoke("pause")
-                return START_STICKY
+            ACTION_NATIVE_PAUSE -> {
+                if (nativeMode) pauseNative() else webActionListener?.invoke("pause")
             }
-            ACTION_NEXT -> {
-                actionListener?.invoke("next")
-                return START_STICKY
+            ACTION_NATIVE_SEEK -> {
+                val ms = intent.getLongExtra(EXTRA_SEEK_MS, 0L)
+                if (nativeMode) seekNative(ms)
             }
-            ACTION_PREV -> {
-                actionListener?.invoke("prev")
-                return START_STICKY
+            ACTION_NATIVE_STEP -> {
+                val delta = intent.getIntExtra(EXTRA_STEP_DELTA, 1)
+                if (nativeMode) stepNative(delta) else webActionListener?.invoke(if (delta >= 0) "next" else "prev")
             }
+            ACTION_NATIVE_VOLUME -> {
+                volume = intent.getFloatExtra(EXTRA_VOLUME, volume).coerceIn(0f, 1f)
+                muted = intent.getBooleanExtra(EXTRA_MUTED, muted)
+                exoPlayer.volume = if (muted) 0f else volume
+            }
+            ACTION_NATIVE_MODES -> {
+                shuffle = intent.getBooleanExtra(EXTRA_SHUFFLE, shuffle)
+                repeatMode = intent.getStringExtra(EXTRA_REPEAT_MODE) ?: repeatMode
+            }
+            ACTION_PAUSE_FOR_WEBVIEW -> {
+                pauseNativeForWebView()
+            }
+            ACTION_TOGGLE -> handleMediaButton("toggle")
+            ACTION_PLAY -> handleMediaButton("play")
+            ACTION_PAUSE -> handleMediaButton("pause")
+            ACTION_NEXT -> handleMediaButton("next")
+            ACTION_PREV -> handleMediaButton("prev")
             ACTION_STOP -> {
                 stopPlaybackService()
                 return START_NOT_STICKY
             }
             ACTION_UPDATE -> {
-                curTitle = intent.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() } ?: "Mosa Music"
-                curArtist = intent.getStringExtra(EXTRA_ARTIST)?.takeIf { it.isNotBlank() } ?: "Mosa Music"
-                curAlbum = intent.getStringExtra(EXTRA_ALBUM)?.takeIf { it.isNotBlank() } ?: "Mosa Music"
-                isPlaying = intent.getBooleanExtra(EXTRA_PLAYING, false)
-                durationMs = intent.getLongExtra(EXTRA_DURATION_MS, 0L).coerceAtLeast(0L)
-                positionMs = intent.getLongExtra(EXTRA_POSITION_MS, 0L).coerceAtLeast(0L)
-
-                val nextArtUrl = intent.getStringExtra(EXTRA_ARTWORK) ?: ""
-                if (nextArtUrl != curArtworkUrl) {
-                    curArtworkUrl = nextArtUrl
-                    curArtworkBitmap = null
-                    if (nextArtUrl.startsWith("https://")) {
-                        fetchArtworkAsync(nextArtUrl)
-                    }
-                }
-
-                updateWakeLockAndFocus()
-                updateSessionAndNotification()
+                handleWebViewMetadataUpdate(intent)
             }
             else -> {
-                updateSessionAndNotification()
+                if (!foregroundActive) {
+                    ensureForegroundNotification()
+                }
             }
         }
         return START_STICKY
     }
 
-    private fun updateWakeLockAndFocus() {
-        if (isPlaying) {
-            try {
-                if (wakeLock?.isHeld == false) {
-                    wakeLock?.acquire(4 * 60 * 60 * 1000L) // Safety 4h max cap
-                }
-            } catch (_: Exception) {}
-            requestAudioFocus()
-        } else {
-            try {
-                if (wakeLock?.isHeld == true) {
-                    wakeLock?.release()
-                }
-            } catch (_: Exception) {}
+    private fun handleMediaButton(cmd: String) {
+        if (!nativeMode) {
+            webActionListener?.invoke(cmd)
+            return
+        }
+        when (cmd) {
+            "play" -> resumeOrStartNative()
+            "pause" -> pauseNative()
+            "toggle" -> if (isPlaying || isBuffering) pauseNative() else resumeOrStartNative()
+            "next" -> stepNative(1)
+            "prev" -> stepNative(-1)
         }
     }
 
-    private fun requestAudioFocus() {
+    private fun loadAndPlayNativeQueue(queueJson: String, startIndex: Int, autoPlay: Boolean) {
+        val parsed = mutableListOf<NativeTrack>()
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                if (audioFocusRequest == null) {
-                    val attrs = AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                        .build()
-                    audioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                        .setAudioAttributes(attrs)
-                        .setOnAudioFocusChangeListener(audioFocusListener)
-                        .build()
-                }
-                audioFocusRequest?.let { audioManager.requestAudioFocus(it) }
-            } else {
-                @Suppress("DEPRECATION")
-                audioManager.requestAudioFocus(
-                    audioFocusListener,
-                    AudioManager.STREAM_MUSIC,
-                    AudioManager.AUDIOFOCUS_GAIN
+            val arr = JSONArray(queueJson)
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                parsed.add(
+                    NativeTrack(
+                        id = o.optString("id", ""),
+                        videoId = o.optString("videoId", ""),
+                        title = o.optString("title", "Mosa Music").ifBlank { "Mosa Music" },
+                        artist = o.optString("artist", "Mosa Music").ifBlank { "Mosa Music" },
+                        album = o.optString("album", "Mosa Music").ifBlank { "Mosa Music" },
+                        artwork = o.optString("artwork", ""),
+                        durationSec = o.optInt("duration", 0).coerceAtLeast(0),
+                        type = o.optString("type", "youtube"),
+                        url = o.optString("url", "")
+                    )
                 )
+            }
+        } catch (_: Exception) {}
+
+        if (parsed.isEmpty()) return
+
+        nativeMode = true
+        releaseWebFallbackWakeLock()
+        queue.clear()
+        queue.addAll(parsed)
+        currentIndex = startIndex.coerceIn(0, queue.lastIndex)
+        consecutiveErrors = 0
+        playCurrentNativeTrack(autoPlay = autoPlay, forceRefreshUrl = false)
+    }
+
+    private fun playCurrentNativeTrack(autoPlay: Boolean, forceRefreshUrl: Boolean) {
+        val track = queue.getOrNull(currentIndex) ?: return
+        val gen = ++playGeneration
+        retriedCurrentTrack = forceRefreshUrl
+
+        curTitle = track.title
+        curArtist = track.artist
+        curAlbum = track.album
+        durationMs = track.durationSec * 1000L
+        positionMs = 0L
+        isBuffering = autoPlay
+        isPlaying = autoPlay
+
+        updateArtworkIfChanged(track.artwork)
+        // Enter foreground IMMEDIATELY so Android 12-15 never times out waiting for network!
+        updateSessionAndNotification()
+        emitStateToUi(force = true)
+
+        exoPlayer.stop()
+        exoPlayer.clearMediaItems()
+
+        if (!autoPlay) {
+            isBuffering = false
+            isPlaying = false
+            updateSessionAndNotification()
+            emitStateToUi(force = true)
+            return
+        }
+
+        // Direct HTTPS stream (e.g. non-YouTube audio URL)
+        if (track.type != "youtube" && track.url.startsWith("https://")) {
+            startExoStream(
+                gen = gen,
+                streamUrl = track.url,
+                userAgent = "MosaMusic/1.0 (Android)",
+                extractedDurSec = track.durationSec
+            )
+            return
+        }
+
+        val videoId = track.videoId
+        if (videoId.isBlank()) {
+            handleNativePlaybackError()
+            return
+        }
+
+        extractExecutor.execute {
+            val extracted = YouTubeAudioExtractor.extract(videoId, forceRefresh = forceRefreshUrl)
+            mainHandler.post {
+                if (gen != playGeneration || !nativeMode) return@post
+                if (extracted == null) {
+                    handleNativePlaybackError()
+                    return@post
+                }
+                startExoStream(
+                    gen = gen,
+                    streamUrl = extracted.url,
+                    userAgent = extracted.userAgent,
+                    extractedDurSec = extracted.durationSec
+                )
+            }
+        }
+    }
+
+    private fun startExoStream(gen: Long, streamUrl: String, userAgent: String, extractedDurSec: Int) {
+        if (gen != playGeneration || !nativeMode) return
+        if (extractedDurSec > 0) {
+            durationMs = extractedDurSec * 1000L
+        }
+        try {
+            val factory = DefaultHttpDataSource.Factory()
+                .setUserAgent(userAgent)
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(10_000)
+                .setReadTimeoutMs(15_000)
+
+            val mediaSource = ProgressiveMediaSource.Factory(factory)
+                .createMediaSource(MediaItem.fromUri(streamUrl))
+
+            exoPlayer.volume = if (muted) 0f else volume
+            exoPlayer.setMediaSource(mediaSource)
+            exoPlayer.prepare()
+            exoPlayer.playWhenReady = true
+            startProgressTicker()
+        } catch (_: Exception) {
+            handleNativePlaybackError()
+        }
+    }
+
+    private fun resumeOrStartNative() {
+        val track = queue.getOrNull(currentIndex) ?: return
+        if (exoPlayer.playbackState == Player.STATE_IDLE || exoPlayer.mediaItemCount == 0) {
+            playCurrentNativeTrack(autoPlay = true, forceRefreshUrl = false)
+            return
+        }
+        if (exoPlayer.playbackState == Player.STATE_ENDED) {
+            exoPlayer.seekTo(0L)
+        }
+        exoPlayer.playWhenReady = true
+        exoPlayer.play()
+        isPlaying = true
+        startProgressTicker()
+        updateSessionAndNotification()
+        emitStateToUi(force = true)
+    }
+
+    private fun pauseNative() {
+        exoPlayer.pause()
+        isPlaying = false
+        isBuffering = false
+        stopProgressTicker()
+        positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+        updateSessionAndNotification()
+        emitStateToUi(force = true)
+    }
+
+    private fun pauseNativeForWebView() {
+        playGeneration++
+        nativeMode = false
+        stopProgressTicker()
+        exoPlayer.stop()
+        exoPlayer.clearMediaItems()
+        isPlaying = false
+        isBuffering = false
+    }
+
+    private fun seekNative(posMs: Long) {
+        val target = posMs.coerceAtLeast(0L)
+        exoPlayer.seekTo(target)
+        positionMs = target
+        updateSessionAndNotification()
+        emitStateToUi(force = true)
+    }
+
+    private fun stepNative(delta: Int) {
+        if (queue.isEmpty()) return
+        if (delta < 0 && exoPlayer.currentPosition > 3500L) {
+            seekNative(0L)
+            return
+        }
+        val nextIdx = computeNextIndex(delta)
+        if (nextIdx == -1) {
+            pauseNative()
+            return
+        }
+        currentIndex = nextIdx
+        playCurrentNativeTrack(autoPlay = true, forceRefreshUrl = false)
+    }
+
+    private fun computeNextIndex(delta: Int): Int {
+        if (queue.isEmpty()) return -1
+        if (queue.size == 1) return 0
+        if (shuffle && delta > 0) {
+            var candidate = currentIndex
+            var tries = 0
+            while (candidate == currentIndex && tries < 8) {
+                candidate = Random.nextInt(queue.size)
+                tries++
+            }
+            return candidate
+        }
+        val next = currentIndex + delta
+        return when {
+            next in queue.indices -> next
+            delta > 0 -> 0
+            else -> queue.lastIndex
+        }
+    }
+
+    private fun handleNativeTrackEnded() {
+        if (repeatMode == "one") {
+            exoPlayer.seekTo(0L)
+            exoPlayer.play()
+            positionMs = 0L
+            isPlaying = true
+            updateSessionAndNotification()
+            emitStateToUi(force = true)
+            return
+        }
+        val isLast = !shuffle && currentIndex >= queue.lastIndex
+        if (isLast && repeatMode == "off") {
+            isPlaying = false
+            positionMs = durationMs
+            stopProgressTicker()
+            updateSessionAndNotification()
+            emitStateToUi(force = true)
+            return
+        }
+        stepNative(1)
+    }
+
+    private fun handleNativePlaybackError() {
+        val track = queue.getOrNull(currentIndex)
+        if (track != null && track.videoId.isNotBlank() && !retriedCurrentTrack) {
+            YouTubeAudioExtractor.invalidate(track.videoId)
+            playCurrentNativeTrack(autoPlay = true, forceRefreshUrl = true)
+            return
+        }
+
+        consecutiveErrors++
+        isBuffering = false
+        isPlaying = false
+        stopProgressTicker()
+
+        // If the WebView Activity is alive in foreground, hand off fallback to JS (e.g. /api/alt-video or IFrame)
+        val fb = fallbackListener
+        if (fb != null && track != null && track.videoId.isNotBlank()) {
+            nativeMode = false
+            exoPlayer.stop()
+            fb.invoke(track.videoId)
+            return
+        }
+
+        // In background (UI detached): automatically advance to next playable track so music never dies!
+        if (consecutiveErrors <= 4 && queue.size > 1) {
+            mainHandler.postDelayed({
+                if (nativeMode) stepNative(1)
+            }, 600L)
+        } else {
+            updateSessionAndNotification()
+        }
+    }
+
+    private fun handleWebViewMetadataUpdate(intent: Intent) {
+        if (nativeMode) {
+            // Native ExoPlayer owns playback; ignore stale WebView metadata updates
+            return
+        }
+        curTitle = intent.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() } ?: "Mosa Music"
+        curArtist = intent.getStringExtra(EXTRA_ARTIST)?.takeIf { it.isNotBlank() } ?: "Mosa Music"
+        curAlbum = intent.getStringExtra(EXTRA_ALBUM)?.takeIf { it.isNotBlank() } ?: "Mosa Music"
+        isPlaying = intent.getBooleanExtra(EXTRA_PLAYING, false)
+        isBuffering = false
+        durationMs = intent.getLongExtra(EXTRA_DURATION_MS, 0L).coerceAtLeast(0L)
+        positionMs = intent.getLongExtra(EXTRA_POSITION_MS, 0L).coerceAtLeast(0L)
+
+        updateArtworkIfChanged(intent.getStringExtra(EXTRA_ARTWORK) ?: "")
+
+        // NOTE: Do NOT request AudioFocus in WebView fallback mode so we never steal focus from WebView!
+        if (isPlaying) {
+            acquireWebFallbackWakeLock()
+        } else {
+            releaseWebFallbackWakeLock()
+        }
+        updateSessionAndNotification()
+    }
+
+    private fun acquireWebFallbackWakeLock() {
+        try {
+            if (webFallbackWakeLock?.isHeld == false) {
+                webFallbackWakeLock?.acquire(4L * 60L * 60L * 1000L)
             }
         } catch (_: Exception) {}
     }
 
-    private fun abandonAudioFocus() {
+    private fun releaseWebFallbackWakeLock() {
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
-            } else {
-                @Suppress("DEPRECATION")
-                audioManager.abandonAudioFocus(audioFocusListener)
+            if (webFallbackWakeLock?.isHeld == true) {
+                webFallbackWakeLock?.release()
             }
         } catch (_: Exception) {}
+    }
+
+    private fun updateArtworkIfChanged(nextArtUrl: String) {
+        if (nextArtUrl == curArtworkUrl) return
+        curArtworkUrl = nextArtUrl
+        curArtworkBitmap = null
+        if (nextArtUrl.startsWith("https://")) {
+            fetchArtworkAsync(nextArtUrl)
+        }
     }
 
     private fun fetchArtworkAsync(urlStr: String) {
         artExecutor.execute {
+            var conn: HttpURLConnection? = null
             try {
-                val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 6000
                     readTimeout = 6000
                     instanceFollowRedirects = true
                 }
                 conn.inputStream.use { stream ->
                     val bmp = BitmapFactory.decodeStream(stream)
-                    if (bmp != null && curArtworkUrl == urlStr) {
-                        curArtworkBitmap = bmp
-                        updateSessionAndNotification()
+                    if (bmp != null) {
+                        mainHandler.post {
+                            if (curArtworkUrl == urlStr) {
+                                curArtworkBitmap = bmp
+                                updateSessionAndNotification()
+                            }
+                        }
                     }
                 }
-                conn.disconnect()
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+            } finally {
+                try { conn?.disconnect() } catch (_: Exception) {}
+            }
         }
     }
 
+    private fun startProgressTicker() {
+        mainHandler.removeCallbacks(progressTicker)
+        mainHandler.postDelayed(progressTicker, 450L)
+    }
+
+    private fun stopProgressTicker() {
+        mainHandler.removeCallbacks(progressTicker)
+    }
+
+    private fun emitStateToUi(force: Boolean) {
+        val listener = uiStateListener ?: return
+        if (!nativeMode && !force) return
+        val track = queue.getOrNull(currentIndex)
+        val payload = JSONObject().apply {
+            put("nativeMode", nativeMode)
+            put("trackId", track?.id ?: "")
+            put("videoId", track?.videoId ?: "")
+            put("title", curTitle)
+            put("artist", curArtist)
+            put("album", curAlbum)
+            put("artwork", curArtworkUrl)
+            put("isPlaying", isPlaying)
+            put("isBuffering", isBuffering)
+            put("currentSec", positionMs / 1000.0)
+            put("durationSec", durationMs / 1000.0)
+            put("queueIndex", currentIndex)
+            put("repeatMode", repeatMode)
+            put("shuffle", shuffle)
+        }
+        listener.invoke(payload.toString())
+    }
+
+    private fun ensureForegroundNotification() {
+        updateSessionAndNotification()
+    }
+
     private fun updateSessionAndNotification() {
-        val stateCode = if (isPlaying) PlaybackStateCompat.STATE_PLAYING else PlaybackStateCompat.STATE_PAUSED
+        val stateCode = when {
+            isBuffering -> PlaybackStateCompat.STATE_BUFFERING
+            isPlaying -> PlaybackStateCompat.STATE_PLAYING
+            else -> PlaybackStateCompat.STATE_PAUSED
+        }
         val actions = PlaybackStateCompat.ACTION_PLAY or
             PlaybackStateCompat.ACTION_PAUSE or
             PlaybackStateCompat.ACTION_PLAY_PAUSE or
             PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
             PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or
+            PlaybackStateCompat.ACTION_SEEK_TO or
             PlaybackStateCompat.ACTION_STOP
 
         mediaSession.setPlaybackState(
@@ -302,6 +755,7 @@ class MediaPlaybackService : Service() {
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
+            foregroundActive = true
         } catch (_: Exception) {
             try {
                 notificationManager.notify(NOTIFICATION_ID, notification)
@@ -323,9 +777,10 @@ class MediaPlaybackService : Service() {
         val prevPi = serviceActionPendingIntent(ACTION_PREV, 1)
         val togglePi = serviceActionPendingIntent(ACTION_TOGGLE, 2)
         val nextPi = serviceActionPendingIntent(ACTION_NEXT, 3)
+        val stopPi = serviceActionPendingIntent(ACTION_STOP, 4)
 
-        val playPauseIcon = if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
-        val playPauseLabel = if (isPlaying) "Pause" else "Play"
+        val playPauseIcon = if (isPlaying || isBuffering) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+        val playPauseLabel = if (isPlaying || isBuffering) "Pause" else "Play"
 
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
@@ -333,12 +788,14 @@ class MediaPlaybackService : Service() {
             .setContentText(curArtist)
             .setSubText("Mosa Music")
             .setContentIntent(contentPi)
+            .setDeleteIntent(stopPi)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOnlyAlertOnce(true)
-            .setOngoing(isPlaying)
+            .setOngoing(isPlaying || isBuffering)
             .addAction(android.R.drawable.ic_media_previous, "Previous", prevPi)
             .addAction(playPauseIcon, playPauseLabel, togglePi)
             .addAction(android.R.drawable.ic_media_next, "Next", nextPi)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopPi)
             .setStyle(
                 MediaStyle()
                     .setMediaSession(mediaSession.sessionToken)
@@ -377,32 +834,47 @@ class MediaPlaybackService : Service() {
     }
 
     private fun stopPlaybackService() {
+        playGeneration++
+        nativeMode = false
         isPlaying = false
+        isBuffering = false
+        stopProgressTicker()
+        releaseWebFallbackWakeLock()
         try {
-            if (wakeLock?.isHeld == true) wakeLock?.release()
+            exoPlayer.stop()
+            exoPlayer.clearMediaItems()
         } catch (_: Exception) {}
-        abandonAudioFocus()
+        foregroundActive = false
+        emitStateToUi(force = true)
         try {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         } catch (_: Exception) {}
         stopSelf()
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Keep playing nonstop when the user leaves or swipes the app away!
+        if (!isPlaying && !isBuffering) {
+            stopPlaybackService()
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        if (noisyRegistered) {
-            try { unregisterReceiver(becomingNoisyReceiver) } catch (_: Exception) {}
-            noisyRegistered = false
-        }
+        instance = null
+        playGeneration++
+        stopProgressTicker()
+        releaseWebFallbackWakeLock()
         try {
-            if (wakeLock?.isHeld == true) wakeLock?.release()
+            exoPlayer.release()
         } catch (_: Exception) {}
-        abandonAudioFocus()
         try {
             mediaSession.isActive = false
             mediaSession.release()
         } catch (_: Exception) {}
+        extractExecutor.shutdownNow()
         artExecutor.shutdownNow()
         super.onDestroy()
     }
