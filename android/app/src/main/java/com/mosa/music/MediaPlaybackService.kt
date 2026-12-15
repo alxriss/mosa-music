@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -22,6 +23,7 @@ import androidx.annotation.OptIn
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.media.app.NotificationCompat.MediaStyle
+import androidx.media.session.MediaButtonReceiver
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -136,7 +138,8 @@ class MediaPlaybackService : Service() {
     private lateinit var mediaSession: MediaSessionCompat
     private lateinit var notificationManager: NotificationManager
     private lateinit var exoPlayer: ExoPlayer
-    private var webFallbackWakeLock: PowerManager.WakeLock? = null
+    private var serviceWakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
 
     private var nativeMode = false
     private val queue = mutableListOf<NativeTrack>()
@@ -186,9 +189,21 @@ class MediaPlaybackService : Service() {
         createChannel()
 
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-        webFallbackWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MosaMusic:WebFallbackWakeLock").apply {
+        serviceWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MosaMusic:PlaybackWakeLock").apply {
             setReferenceCounted(false)
         }
+        try {
+            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            val wifiMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+            } else {
+                @Suppress("DEPRECATION")
+                WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            }
+            wifiLock = wm.createWifiLock(wifiMode, "MosaMusic:PlaybackWifiLock").apply {
+                setReferenceCounted(false)
+            }
+        } catch (_: Exception) {}
 
         val audioAttrs = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
@@ -238,8 +253,10 @@ class MediaPlaybackService : Service() {
                 isPlaying = playing
                 if (playing) {
                     isBuffering = false
+                    acquirePlaybackLocks()
                     startProgressTicker()
                 } else {
+                    if (!isBuffering) releasePlaybackLocks()
                     stopProgressTicker()
                 }
                 positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
@@ -287,6 +304,10 @@ class MediaPlaybackService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == Intent.ACTION_MEDIA_BUTTON) {
+            MediaButtonReceiver.handleIntent(mediaSession, intent)
+            return START_STICKY
+        }
         val action = intent?.action
         // Immediately satisfy Android 12-15 startForegroundService() contract on foreground-eligible actions
         if (!foregroundActive && (
@@ -393,7 +414,7 @@ class MediaPlaybackService : Service() {
         if (parsed.isEmpty()) return
 
         nativeMode = true
-        releaseWebFallbackWakeLock()
+        if (autoPlay) acquirePlaybackLocks()
         queue.clear()
         queue.addAll(parsed)
         currentIndex = startIndex.coerceIn(0, queue.lastIndex)
@@ -413,6 +434,7 @@ class MediaPlaybackService : Service() {
         positionMs = 0L
         isBuffering = autoPlay
         isPlaying = autoPlay
+        if (autoPlay) acquirePlaybackLocks() else releasePlaybackLocks()
 
         updateArtworkIfChanged(track.artwork)
         // Enter foreground IMMEDIATELY so Android 12-15 never times out waiting for network!
@@ -505,6 +527,7 @@ class MediaPlaybackService : Service() {
         exoPlayer.playWhenReady = true
         exoPlayer.play()
         isPlaying = true
+        acquirePlaybackLocks()
         startProgressTicker()
         updateSessionAndNotification()
         emitStateToUi(force = true)
@@ -514,6 +537,7 @@ class MediaPlaybackService : Service() {
         exoPlayer.pause()
         isPlaying = false
         isBuffering = false
+        releasePlaybackLocks()
         stopProgressTicker()
         positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
         updateSessionAndNotification()
@@ -644,25 +668,35 @@ class MediaPlaybackService : Service() {
 
         // NOTE: Do NOT request AudioFocus in WebView fallback mode so we never steal focus from WebView!
         if (isPlaying) {
-            acquireWebFallbackWakeLock()
+            acquirePlaybackLocks()
         } else {
-            releaseWebFallbackWakeLock()
+            releasePlaybackLocks()
         }
         updateSessionAndNotification()
     }
 
-    private fun acquireWebFallbackWakeLock() {
+    private fun acquirePlaybackLocks() {
         try {
-            if (webFallbackWakeLock?.isHeld == false) {
-                webFallbackWakeLock?.acquire(4L * 60L * 60L * 1000L)
+            if (serviceWakeLock?.isHeld == false) {
+                serviceWakeLock?.acquire(6L * 60L * 60L * 1000L)
+            }
+        } catch (_: Exception) {}
+        try {
+            if (wifiLock?.isHeld == false) {
+                wifiLock?.acquire()
             }
         } catch (_: Exception) {}
     }
 
-    private fun releaseWebFallbackWakeLock() {
+    private fun releasePlaybackLocks() {
         try {
-            if (webFallbackWakeLock?.isHeld == true) {
-                webFallbackWakeLock?.release()
+            if (serviceWakeLock?.isHeld == true) {
+                serviceWakeLock?.release()
+            }
+        } catch (_: Exception) {}
+        try {
+            if (wifiLock?.isHeld == true) {
+                wifiLock?.release()
             }
         } catch (_: Exception) {}
     }
@@ -818,6 +852,10 @@ class MediaPlaybackService : Service() {
             .setSubText("Mosa Music")
             .setContentIntent(contentPi)
             .setDeleteIntent(stopPi)
+            .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setSilent(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOnlyAlertOnce(true)
             .setOngoing(isPlaying || isBuffering)
@@ -868,7 +906,7 @@ class MediaPlaybackService : Service() {
         isPlaying = false
         isBuffering = false
         stopProgressTicker()
-        releaseWebFallbackWakeLock()
+        releasePlaybackLocks()
         try {
             exoPlayer.stop()
             exoPlayer.clearMediaItems()
@@ -883,7 +921,10 @@ class MediaPlaybackService : Service() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         // Keep playing nonstop when the user leaves or swipes the app away!
-        if (!isPlaying && !isBuffering) {
+        if (isPlaying || isBuffering) {
+            acquirePlaybackLocks()
+            updateSessionAndNotification()
+        } else {
             stopPlaybackService()
         }
         super.onTaskRemoved(rootIntent)
@@ -895,7 +936,7 @@ class MediaPlaybackService : Service() {
         instance = null
         playGeneration++
         stopProgressTicker()
-        releaseWebFallbackWakeLock()
+        releasePlaybackLocks()
         try {
             exoPlayer.release()
         } catch (_: Exception) {}

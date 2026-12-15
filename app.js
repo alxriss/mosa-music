@@ -4415,6 +4415,7 @@
     }
 
     refreshAndroidBatteryUI();
+    try { window.MosaAndroid?.syncStateNow?.(); } catch {}
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") {
         refreshAndroidBatteryUI();
