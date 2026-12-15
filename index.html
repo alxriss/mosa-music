@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=15">
+  <link rel="stylesheet" href="styles.css?v=16">
 </head>
 <body>
   <a href="#app-main" class="skip-link visually-hidden">Skip to content</a>
@@ -544,12 +544,30 @@
 
       <!-- Active Playlist / Liked / History Songs List -->
       <div class="library-section" id="lib-songs-section">
+        <!-- Custom Playlist Cover Header (shown when viewing a custom playlist) -->
+        <div class="lib-pl-banner" id="lib-pl-banner" hidden>
+          <button type="button" class="lib-pl-cover-btn" id="lib-pl-cover-btn" aria-label="Ganti sampul playlist" title="Ganti sampul playlist">
+            <span class="lib-pl-cover-art" id="lib-pl-cover-art">M</span>
+            <span class="lib-pl-cover-overlay" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+              <span>Sampul</span>
+            </span>
+          </button>
+          <div class="lib-pl-banner-meta">
+            <span class="lib-pl-banner-kicker">PLAYLIST</span>
+            <h2 class="lib-pl-banner-title" id="lib-pl-banner-title">My Playlist</h2>
+            <p class="lib-pl-banner-sub" id="lib-pl-banner-sub">0 lagu</p>
+          </div>
+          <input type="file" id="lib-pl-quick-cover-input" accept="image/*" hidden>
+        </div>
+
         <div class="results-header-row">
           <h2 class="sub-section-title" id="lib-songs-heading">Liked Songs</h2>
           <div class="inline-actions">
             <button type="button" class="shelf-more-btn" id="lib-play-all-btn">Play all</button>
             <button type="button" class="shelf-more-btn is-accent-outline" id="lib-add-songs-btn" hidden>+ Tambah Lagu</button>
-            <button type="button" class="shelf-more-btn" id="lib-rename-pl-btn" hidden>Rename</button>
+            <button type="button" class="shelf-more-btn" id="lib-change-cover-btn" hidden>Ganti Sampul</button>
+            <button type="button" class="shelf-more-btn" id="lib-rename-pl-btn" hidden>Edit</button>
             <button type="button" class="shelf-more-btn is-danger" id="lib-delete-pl-btn" hidden>Delete</button>
             <button type="button" class="shelf-more-btn" id="lib-back-all-btn" hidden>Back</button>
           </div>
@@ -1174,7 +1192,23 @@
   <dialog class="mochy-dialog" id="playlist-dialog" closedby="any" aria-labelledby="playlist-dialog-title">
     <form class="dialog-body" id="playlist-dialog-form" novalidate>
       <h1 class="dialog-title" id="playlist-dialog-title">Buat Playlist Baru</h1>
-      <p class="dialog-sub" id="playlist-dialog-sub">Beri nama playlist dan pilih warna cover-nya.</p>
+      <p class="dialog-sub" id="playlist-dialog-sub">Beri nama playlist dan pilih foto sampul atau warna cover-nya.</p>
+      <div class="pl-cover-editor">
+        <button type="button" class="pl-cover-preview-btn" id="playlist-cover-preview-btn" aria-label="Pilih foto sampul playlist" title="Pilih foto sampul">
+          <span class="pl-cover-preview" id="playlist-cover-preview">M</span>
+          <span class="pl-cover-preview-badge" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+          </span>
+        </button>
+        <div class="pl-cover-editor-actions">
+          <div class="pl-cover-btn-row">
+            <button type="button" class="btn-surface-pill is-sm" id="playlist-cover-upload-btn">Pilih Foto Sampul</button>
+            <button type="button" class="btn-glass-pill is-sm" id="playlist-cover-clear-btn" hidden>Hapus Foto</button>
+          </div>
+          <small class="pl-cover-hint">JPG / PNG / WebP · otomatis dipotong kotak &amp; ringan.</small>
+        </div>
+        <input type="file" id="playlist-cover-file-input" accept="image/*" hidden>
+      </div>
       <label for="playlist-name-input" class="visually-hidden">Playlist name</label>
       <input type="text" id="playlist-name-input" class="mochy-text-input is-full" maxlength="48" placeholder="Contoh: Galau Malam / Late Night Drives" autocomplete="off" autofocus required>
       <div class="pl-color-picker" id="playlist-color-picker" role="radiogroup" aria-label="Pilih warna cover playlist"></div>
@@ -1270,7 +1304,7 @@
   <div class="mochy-toast" id="mochy-toast" role="status" aria-live="polite" hidden></div>
   <div id="live-status" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="audio-engine.js?v=15"></script>
-  <script src="app.js?v=15"></script>
+  <script src="audio-engine.js?v=16"></script>
+  <script src="app.js?v=16"></script>
 </body>
 </html>

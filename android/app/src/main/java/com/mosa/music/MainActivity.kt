@@ -94,10 +94,15 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun getAppVersion(): String {
             return try {
-                packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.8"
+                packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.9"
             } catch (_: Exception) {
-                "1.0.8"
+                "1.0.9"
             }
+        }
+
+        @JavascriptInterface
+        fun getEngineStatus(): String {
+            return MediaPlaybackService.getEngineStatusJson()
         }
 
         @JavascriptInterface
@@ -367,13 +372,18 @@ class MainActivity : AppCompatActivity() {
                 ): Boolean {
                     filePathCallback?.onReceiveValue(null)
                     filePathCallback = callback
+                    val accepts = params?.acceptTypes?.joinToString(",")?.lowercase() ?: ""
+                    val wantsImage = accepts.contains("image")
                     val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
-                        type = "audio/*"
-                        putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                        type = if (wantsImage) "image/*" else "audio/*"
+                        if (!wantsImage) {
+                            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                        }
                     }
+                    val title = if (wantsImage) "Pilih foto sampul playlist" else "Select audio files"
                     return try {
-                        filePickerLauncher.launch(Intent.createChooser(intent, "Select audio files"))
+                        filePickerLauncher.launch(Intent.createChooser(intent, title))
                         true
                     } catch (_: Exception) {
                         filePathCallback = null

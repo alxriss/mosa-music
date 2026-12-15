@@ -1,6 +1,6 @@
 {
-  "version": "1.0.8",
-  "buildId": "20261216-0055",
-  "notes": "Fix Android background ExoPlayer + Top Mixes, Recommended Stations, Popular Radio, Halaman Artis & Album + UI baru",
-  "updatedAt": "2026-12-16T00:55:00+07:00"
+  "version": "1.0.9",
+  "buildId": "20261216-0120",
+  "notes": "Fix Android background ExoPlayer (visionOS stream 200 OK) + fitur ganti sampul foto playlist",
+  "updatedAt": "2026-12-16T01:20:00+07:00"
 }

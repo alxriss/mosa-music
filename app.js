@@ -261,6 +261,7 @@
   // Android Settings Card
   const androidBgCard = document.getElementById("android-bg-card");
   const androidBgBadge = document.getElementById("android-bg-badge");
+  const androidBgDesc = document.getElementById("android-bg-desc");
   const androidBatteryStatus = document.getElementById("android-battery-status");
   const androidBatteryBtn = document.getElementById("android-battery-btn");
 
@@ -277,6 +278,13 @@
   const libRenamePlBtn = document.getElementById("lib-rename-pl-btn");
   const libDeletePlBtn = document.getElementById("lib-delete-pl-btn");
   const libBackAllBtn = document.getElementById("lib-back-all-btn");
+  const libPlBanner = document.getElementById("lib-pl-banner");
+  const libPlCoverBtn = document.getElementById("lib-pl-cover-btn");
+  const libPlCoverArt = document.getElementById("lib-pl-cover-art");
+  const libPlBannerTitle = document.getElementById("lib-pl-banner-title");
+  const libPlBannerSub = document.getElementById("lib-pl-banner-sub");
+  const libPlQuickCoverInput = document.getElementById("lib-pl-quick-cover-input");
+  const libChangeCoverBtn = document.getElementById("lib-change-cover-btn");
   const libAddSongsPanel = document.getElementById("lib-add-songs-panel");
   const plAddSearchInput = document.getElementById("pl-add-search-input");
   const plAddSearchClear = document.getElementById("pl-add-search-clear");
@@ -333,6 +341,11 @@
   const playlistDialogTitle = document.getElementById("playlist-dialog-title");
   const playlistDialogSub = document.getElementById("playlist-dialog-sub");
   const playlistDialogForm = document.getElementById("playlist-dialog-form");
+  const playlistCoverPreviewBtn = document.getElementById("playlist-cover-preview-btn");
+  const playlistCoverPreview = document.getElementById("playlist-cover-preview");
+  const playlistCoverUploadBtn = document.getElementById("playlist-cover-upload-btn");
+  const playlistCoverClearBtn = document.getElementById("playlist-cover-clear-btn");
+  const playlistCoverFileInput = document.getElementById("playlist-cover-file-input");
   const playlistNameInput = document.getElementById("playlist-name-input");
   const playlistColorPicker = document.getElementById("playlist-color-picker");
   const playlistDialogError = document.getElementById("playlist-dialog-error");
@@ -449,6 +462,7 @@
 
   let editingPlaylistId = null;
   let selectedPlaylistColor = PLAYLIST_GRADIENTS[0];
+  let selectedPlaylistCover = "";
   let plAddPanelOpen = false;
   let plAddSearchDebounce = null;
   let plAddSearchAbort = null;
@@ -2283,6 +2297,34 @@
       libBackAllBtn.hidden = true;
     }
 
+    if (libPlBanner) {
+      if (viewingCustomPl) {
+        libPlBanner.hidden = false;
+        const plIdx = userState.playlists.indexOf(viewingCustomPl);
+        const plBg = viewingCustomPl.color || PLAYLIST_GRADIENTS[Math.max(0, plIdx) % PLAYLIST_GRADIENTS.length];
+        const plInit = (viewingCustomPl.name[0] || "M").toUpperCase();
+        if (libPlCoverArt) {
+          libPlCoverArt.style.background = plBg;
+          libPlCoverArt.innerHTML = viewingCustomPl.cover
+            ? `<img src="${escapeHtml(viewingCustomPl.cover)}" alt="${escapeHtml(viewingCustomPl.name)}">`
+            : escapeHtml(plInit);
+        }
+        if (libPlBannerTitle) libPlBannerTitle.textContent = viewingCustomPl.name;
+        if (libPlBannerSub) {
+          libPlBannerSub.textContent = `${viewingCustomPl.tracks.length} lagu${viewingCustomPl.source === "spotify" ? " · Spotify Import" : " · Playlist Kamu"}`;
+        }
+      } else {
+        libPlBanner.hidden = true;
+      }
+    }
+
+    if (libChangeCoverBtn) {
+      libChangeCoverBtn.hidden = !viewingCustomPl;
+      libChangeCoverBtn.onclick = () => {
+        if (viewingCustomPl && libPlQuickCoverInput) libPlQuickCoverInput.click();
+      };
+    }
+
     if (libAddSongsBtn) {
       libAddSongsBtn.hidden = !viewingCustomPl;
       libAddSongsBtn.onclick = () => {
@@ -2333,7 +2375,7 @@
     }
 
     libSongsSection.hidden = libraryFilter === "playlists" && !activePlaylistId;
-    libSongsHeading.textContent = heading;
+    libSongsHeading.textContent = viewingCustomPl ? "Daftar Lagu" : heading;
     libSongsList.innerHTML = "";
 
     if (tracksToShow.length === 0) {
@@ -3093,6 +3135,55 @@
     };
   }
 
+  function resizeImageFileToCoverDataUrl(file, size = 360) {
+    return new Promise((resolve, reject) => {
+      if (!file || !String(file.type || "").startsWith("image/")) {
+        reject(new Error("Pilih file gambar (JPG, PNG, atau WebP)."));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Gagal membaca file gambar."));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error("Format gambar tidak didukung."));
+        img.onload = () => {
+          try {
+            const canvas = document.createElement("canvas");
+            canvas.width = size;
+            canvas.height = size;
+            const ctx = canvas.getContext("2d");
+            const minSide = Math.min(img.naturalWidth || img.width, img.naturalHeight || img.height);
+            const sx = Math.max(0, ((img.naturalWidth || img.width) - minSide) / 2);
+            const sy = Math.max(0, ((img.naturalHeight || img.height) - minSide) / 2);
+            ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+            let dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+            if (dataUrl.length > 90000) {
+              dataUrl = canvas.toDataURL("image/jpeg", 0.68);
+            }
+            resolve(dataUrl);
+          } catch {
+            reject(new Error("Gagal memproses gambar sampul."));
+          }
+        };
+        img.src = String(reader.result || "");
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function renderPlaylistCoverPreview() {
+    if (!playlistCoverPreview) return;
+    playlistCoverPreview.style.background = selectedPlaylistColor || PLAYLIST_GRADIENTS[0];
+    if (selectedPlaylistCover) {
+      playlistCoverPreview.innerHTML = `<img src="${escapeHtml(selectedPlaylistCover)}" alt="Preview sampul">`;
+      if (playlistCoverClearBtn) playlistCoverClearBtn.hidden = false;
+    } else {
+      const initial = (playlistNameInput?.value.trim()[0] || "M").toUpperCase();
+      playlistCoverPreview.textContent = initial;
+      if (playlistCoverClearBtn) playlistCoverClearBtn.hidden = true;
+    }
+  }
+
   function renderPlaylistColorPicker() {
     if (!playlistColorPicker) return;
     playlistColorPicker.innerHTML = "";
@@ -3108,6 +3199,7 @@
       btn.addEventListener("click", () => {
         selectedPlaylistColor = grad;
         renderPlaylistColorPicker();
+        renderPlaylistCoverPreview();
       });
       playlistColorPicker.appendChild(btn);
     });
@@ -3117,11 +3209,12 @@
     editingPlaylistId = null;
     pendingAddTrack = trackToAdd || null;
     selectedPlaylistColor = PLAYLIST_GRADIENTS[userState.playlists.length % PLAYLIST_GRADIENTS.length];
+    selectedPlaylistCover = "";
     if (playlistDialogTitle) playlistDialogTitle.textContent = "Buat Playlist Baru";
     if (playlistDialogSub) {
       playlistDialogSub.textContent = pendingAddTrack
         ? `Playlist baru akan langsung berisi "${pendingAddTrack.title}".`
-        : "Beri nama playlist dan pilih warna cover-nya.";
+        : "Beri nama playlist dan pilih foto sampul atau warna cover-nya.";
     }
     if (playlistDialogSubmit) playlistDialogSubmit.textContent = "Buat Playlist";
     if (playlistDialogError) {
@@ -3129,7 +3222,9 @@
       playlistDialogError.textContent = "";
     }
     playlistNameInput.value = "";
+    if (playlistCoverFileInput) playlistCoverFileInput.value = "";
     renderPlaylistColorPicker();
+    renderPlaylistCoverPreview();
     if (!playlistDialog.open) playlistDialog.showModal();
     window.setTimeout(() => playlistNameInput.focus(), 40);
   }
@@ -3138,15 +3233,18 @@
     if (!pl) return;
     editingPlaylistId = pl.id;
     selectedPlaylistColor = pl.color || PLAYLIST_GRADIENTS[0];
-    if (playlistDialogTitle) playlistDialogTitle.textContent = "Ubah Playlist";
-    if (playlistDialogSub) playlistDialogSub.textContent = "Ganti nama atau warna cover playlist kamu.";
+    selectedPlaylistCover = pl.cover || "";
+    if (playlistDialogTitle) playlistDialogTitle.textContent = "Edit Playlist & Sampul";
+    if (playlistDialogSub) playlistDialogSub.textContent = "Ganti nama, foto sampul, atau warna cover playlist kamu.";
     if (playlistDialogSubmit) playlistDialogSubmit.textContent = "Simpan";
     if (playlistDialogError) {
       playlistDialogError.hidden = true;
       playlistDialogError.textContent = "";
     }
     playlistNameInput.value = pl.name || "";
+    if (playlistCoverFileInput) playlistCoverFileInput.value = "";
     renderPlaylistColorPicker();
+    renderPlaylistCoverPreview();
     if (!playlistDialog.open) playlistDialog.showModal();
     window.setTimeout(() => {
       playlistNameInput.focus();
@@ -3288,6 +3386,66 @@
     });
   }
 
+  if (libPlCoverBtn && libPlQuickCoverInput) {
+    libPlCoverBtn.addEventListener("click", () => libPlQuickCoverInput.click());
+  }
+  if (libPlQuickCoverInput) {
+    libPlQuickCoverInput.addEventListener("change", async () => {
+      const file = libPlQuickCoverInput.files?.[0];
+      libPlQuickCoverInput.value = "";
+      if (!file || !activePlaylistId) return;
+      const pl = userState.playlists.find((p) => p.id === activePlaylistId);
+      if (!pl) return;
+      try {
+        const dataUrl = await resizeImageFileToCoverDataUrl(file, 360);
+        pl.cover = dataUrl;
+        if (saveState()) {
+          renderRailPlaylists();
+          renderLibraryPage();
+          renderHomeQuickAccess();
+          showToast(`Sampul playlist "${pl.name}" diperbarui!`);
+        } else {
+          showToast("Penyimpanan penuh — hapus beberapa playlist lama dulu.");
+        }
+      } catch (err) {
+        showToast(err?.message || "Gagal mengganti sampul playlist.");
+      }
+    });
+  }
+
+  if (playlistNameInput) {
+    playlistNameInput.addEventListener("input", () => {
+      if (!selectedPlaylistCover) renderPlaylistCoverPreview();
+    });
+  }
+  [playlistCoverPreviewBtn, playlistCoverUploadBtn].filter(Boolean).forEach((btn) => {
+    btn.addEventListener("click", () => playlistCoverFileInput?.click());
+  });
+  if (playlistCoverClearBtn) {
+    playlistCoverClearBtn.addEventListener("click", () => {
+      selectedPlaylistCover = "";
+      if (playlistCoverFileInput) playlistCoverFileInput.value = "";
+      renderPlaylistCoverPreview();
+    });
+  }
+  if (playlistCoverFileInput) {
+    playlistCoverFileInput.addEventListener("change", async () => {
+      const file = playlistCoverFileInput.files?.[0];
+      playlistCoverFileInput.value = "";
+      if (!file) return;
+      try {
+        selectedPlaylistCover = await resizeImageFileToCoverDataUrl(file, 360);
+        if (playlistDialogError) playlistDialogError.hidden = true;
+        renderPlaylistCoverPreview();
+      } catch (err) {
+        if (playlistDialogError) {
+          playlistDialogError.textContent = err?.message || "Gagal memuat foto sampul.";
+          playlistDialogError.hidden = false;
+        }
+      }
+    });
+  }
+
   libNewPlaylistBtn.addEventListener("click", () => openNewPlaylistModal(null));
   railNewPlaylistBtn.addEventListener("click", () => openNewPlaylistModal(null));
   playlistDialogCancel.addEventListener("click", () => {
@@ -3315,10 +3473,12 @@
       if (existing) {
         existing.name = name;
         existing.color = selectedPlaylistColor;
+        existing.cover = selectedPlaylistCover || "";
         saveState();
         renderRailPlaylists();
         renderLibraryPage();
-        showToast(`Playlist diperbarui menjadi "${name}"`);
+        renderHomeQuickAccess();
+        showToast(`Playlist "${name}" diperbarui!`);
       }
       editingPlaylistId = null;
       playlistDialog.close();
@@ -3329,6 +3489,7 @@
       id: `pl-${Date.now()}`,
       name,
       color: selectedPlaylistColor || PLAYLIST_GRADIENTS[userState.playlists.length % PLAYLIST_GRADIENTS.length],
+      cover: selectedPlaylistCover || "",
       tracks: pendingAddTrack ? [compactTrackForStorage(pendingAddTrack)] : [],
     };
     userState.playlists.unshift(pl);
@@ -4166,8 +4327,23 @@
     if (!bridge || !androidBgCard) return;
     androidBgCard.hidden = false;
     const hasNative = engine.hasNativeAndroidEngine();
+    let engineInfo = null;
+    try {
+      if (typeof bridge.getEngineStatus === "function") {
+        engineInfo = JSON.parse(bridge.getEngineStatus() || "{}");
+      }
+    } catch {}
     if (androidBgBadge) {
-      androidBgBadge.textContent = hasNative ? "Native ExoPlayer · Aktif" : "APK Lama — Perlu Update v1.0.8";
+      if (!hasNative) {
+        androidBgBadge.textContent = "APK Lama — Perlu Update v1.0.9";
+      } else if (engineInfo?.nativeMode && engineInfo?.isPlaying) {
+        androidBgBadge.textContent = `Native ExoPlayer (${engineInfo.client || "visionOS"}) · Active`;
+      } else {
+        androidBgBadge.textContent = "Native ExoPlayer (visionOS) · Ready";
+      }
+    }
+    if (androidBgDesc && engineInfo?.lastError) {
+      androidBgDesc.textContent = `Status terakhir: ${engineInfo.lastError}. Jika musik masih berhenti di latar belakang, aktifkan izin bebas hemat baterai di bawah.`;
     }
     try {
       const exempt = typeof bridge.isIgnoringBatteryOptimizations === "function"

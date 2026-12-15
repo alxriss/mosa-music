@@ -4511,3 +4511,211 @@ dialog:modal {
     text-align: center;
   }
 }
+
+/* ==========================================================================
+   CUSTOM PLAYLIST COVER BANNER & PHOTO PICKER MODAL (v1.0.9)
+   ========================================================================== */
+
+.lib-pl-banner {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 16px 18px;
+  margin-bottom: 16px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  backdrop-filter: blur(18px);
+}
+
+.lib-pl-cover-btn {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  padding: 0;
+  border: 0;
+  border-radius: 15px;
+  overflow: clip;
+  flex-shrink: 0;
+  cursor: pointer;
+  background: var(--surface);
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.12);
+  transition: transform 180ms var(--ease-spring);
+}
+
+.lib-pl-cover-btn:hover {
+  transform: scale(1.03);
+}
+
+.lib-pl-cover-btn:active {
+  transform: scale(0.97);
+}
+
+.lib-pl-cover-art {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  font-size: 32px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.lib-pl-cover-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.lib-pl-cover-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  background: rgba(0, 0, 0, 0.56);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+
+.lib-pl-cover-btn:hover .lib-pl-cover-overlay,
+.lib-pl-cover-btn:focus-visible .lib-pl-cover-overlay {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .lib-pl-cover-overlay {
+    inset: auto 0 0 0;
+    flex-direction: row;
+    padding: 4px 6px;
+    font-size: 10px;
+    background: rgba(0, 0, 0, 0.68);
+    opacity: 1;
+  }
+}
+
+.lib-pl-banner-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.lib-pl-banner-kicker {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: var(--accent);
+}
+
+.lib-pl-banner-title {
+  margin: 0;
+  font-size: clamp(1.25rem, 2.4vw, 1.85rem);
+  font-weight: 800;
+  line-height: 1.15;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lib-pl-banner-sub {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.pl-cover-editor {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 12px;
+}
+
+.pl-cover-preview-btn {
+  position: relative;
+  width: 82px;
+  height: 82px;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  overflow: clip;
+  flex-shrink: 0;
+  cursor: pointer;
+  background: var(--surface);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+.pl-cover-preview {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  font-size: 28px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.pl-cover-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.pl-cover-preview-badge {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.72);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.pl-cover-editor-actions {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pl-cover-btn-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pl-cover-hint {
+  font-size: 11px;
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+
+@media (max-width: 860px) {
+  .lib-pl-banner {
+    padding: 14px;
+    gap: 14px;
+  }
+
+  .lib-pl-cover-btn {
+    width: 78px;
+    height: 78px;
+  }
+
+  .pl-cover-editor {
+    gap: 12px;
+  }
+}

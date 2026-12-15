@@ -114,6 +114,19 @@ class MediaPlaybackService : Service() {
                 instance?.emitStateToUi(force = true)
             }
         }
+
+        fun getEngineStatusJson(): String {
+            val svc = instance
+            return JSONObject().apply {
+                put("serviceRunning", svc != null)
+                put("nativeMode", svc?.nativeMode ?: false)
+                put("isPlaying", svc?.isPlaying ?: false)
+                put("isBuffering", svc?.isBuffering ?: false)
+                put("client", svc?.activeClientLabel ?: "visionOS")
+                put("lastError", svc?.lastNativeError ?: YouTubeAudioExtractor.lastError)
+                put("trackTitle", svc?.curTitle ?: "")
+            }.toString()
+        }
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -147,6 +160,8 @@ class MediaPlaybackService : Service() {
     private var retriedCurrentTrack = false
     private var consecutiveErrors = 0
     private var foregroundActive = false
+    private var activeClientLabel = "visionOS"
+    private var lastNativeError = ""
 
     private val progressTicker = object : Runnable {
         override fun run() {
@@ -234,6 +249,7 @@ class MediaPlaybackService : Service() {
 
             override fun onPlayerError(error: PlaybackException) {
                 if (!nativeMode) return
+                lastNativeError = "ExoPlayer ${error.errorCodeName}: ${error.cause?.message?.take(48) ?: ""}"
                 handleNativePlaybackError()
             }
         })
@@ -272,6 +288,16 @@ class MediaPlaybackService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
+        // Immediately satisfy Android 12-15 startForegroundService() contract on foreground-eligible actions
+        if (!foregroundActive && (
+                action == ACTION_PLAY_QUEUE ||
+                action == ACTION_NATIVE_PLAY ||
+                action == ACTION_NATIVE_STEP ||
+                (action == ACTION_UPDATE && intent.getBooleanExtra(EXTRA_PLAYING, false))
+            )
+        ) {
+            ensureForegroundNotification()
+        }
         when (action) {
             ACTION_PLAY_QUEUE -> {
                 val json = intent.getStringExtra(EXTRA_QUEUE_JSON) ?: "[]"
@@ -426,9 +452,12 @@ class MediaPlaybackService : Service() {
             mainHandler.post {
                 if (gen != playGeneration || !nativeMode) return@post
                 if (extracted == null) {
+                    lastNativeError = YouTubeAudioExtractor.lastError.ifBlank { "Extract failed" }
                     handleNativePlaybackError()
                     return@post
                 }
+                activeClientLabel = extracted.clientLabel
+                lastNativeError = ""
                 startExoStream(
                     gen = gen,
                     streamUrl = extracted.url,
@@ -783,7 +812,7 @@ class MediaPlaybackService : Service() {
         val playPauseLabel = if (isPlaying || isBuffering) "Pause" else "Play"
 
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_music_note_notif)
             .setContentTitle(curTitle)
             .setContentText(curArtist)
             .setSubText("Mosa Music")
