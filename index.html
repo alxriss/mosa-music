@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=17">
+  <link rel="stylesheet" href="styles.css?v=18">
 </head>
 <body>
   <a href="#app-main" class="skip-link visually-hidden">Skip to content</a>
@@ -647,6 +647,31 @@
       </div>
 
       <div class="settings-grid">
+        <!-- Android Native Background Engine Card (Top of Settings on ALL Android devices!) -->
+        <article class="settings-card is-highlight" id="android-bg-card" hidden>
+          <div class="settings-card-head">
+            <h2>Android Background Playback</h2>
+            <span class="install-status-badge is-installed" id="android-bg-badge">Memeriksa...</span>
+          </div>
+          <p class="settings-desc" id="android-bg-desc">
+            Memeriksa status mesin audio latar belakang Android...
+          </p>
+          <div class="setting-row" id="android-battery-row">
+            <div class="setting-label">
+              <span>Bebas Hemat Baterai (Opsional: Xiaomi / Oppo / Vivo / Samsung)</span>
+              <small id="android-battery-status">Memeriksa izin baterai...</small>
+            </div>
+            <button type="button" class="btn-solid-white is-sm" id="android-battery-btn">Izinkan</button>
+          </div>
+          <div class="setting-row" id="android-apk-upgrade-row" hidden>
+            <div class="setting-label">
+              <span>Install APK Native v1.0.10</span>
+              <small>Hapus (Uninstall) app Mosa Music lama dulu, lalu install APK ini agar musik tetap hidup saat layar mati &amp; keluar app.</small>
+            </div>
+            <a class="btn-accent-pill is-xs" id="android-apk-download-link" href="https://github.com/alxriss/mosa-music/releases/latest" target="_blank" rel="noopener noreferrer" style="text-decoration:none;white-space:nowrap;">Download APK</a>
+          </div>
+        </article>
+
         <!-- Install as Mobile App (PWA) Card -->
         <article class="settings-card is-highlight">
           <div class="settings-card-head">
@@ -827,24 +852,6 @@
               <small id="lyrics-size-val">100%</small>
             </label>
             <input type="range" id="setting-lyrics-size" class="mochy-slider is-setting" min="80" max="135" value="100">
-          </div>
-        </article>
-
-        <!-- Android Native Background Engine Card (Visible in Android APK) -->
-        <article class="settings-card is-highlight" id="android-bg-card" hidden>
-          <div class="settings-card-head">
-            <h2>Android Background Playback</h2>
-            <span class="install-status-badge is-installed" id="android-bg-badge">Native ExoPlayer</span>
-          </div>
-          <p class="settings-desc" id="android-bg-desc">
-            Musik diputar langsung lewat layanan latar belakang native Android agar tetap menyala saat buka WhatsApp, kunci layar, atau keluar aplikasi.
-          </p>
-          <div class="setting-row">
-            <div class="setting-label">
-              <span>Bebas Hemat Baterai (Xiaomi / Oppo / Vivo / Samsung)</span>
-              <small id="android-battery-status">Memeriksa izin baterai...</small>
-            </div>
-            <button type="button" class="btn-solid-white is-sm" id="android-battery-btn">Izinkan</button>
           </div>
         </article>
 
@@ -1304,7 +1311,7 @@
   <div class="mochy-toast" id="mochy-toast" role="status" aria-live="polite" hidden></div>
   <div id="live-status" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="audio-engine.js?v=17"></script>
-  <script src="app.js?v=17"></script>
+  <script src="audio-engine.js?v=18"></script>
+  <script src="app.js?v=18"></script>
 </body>
 </html>

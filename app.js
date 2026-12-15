@@ -262,8 +262,10 @@
   const androidBgCard = document.getElementById("android-bg-card");
   const androidBgBadge = document.getElementById("android-bg-badge");
   const androidBgDesc = document.getElementById("android-bg-desc");
+  const androidBatteryRow = document.getElementById("android-battery-row");
   const androidBatteryStatus = document.getElementById("android-battery-status");
   const androidBatteryBtn = document.getElementById("android-battery-btn");
+  const androidApkUpgradeRow = document.getElementById("android-apk-upgrade-row");
 
   // Library Page
   const libImportSpotifyBtn = document.getElementById("lib-import-spotify-btn");
@@ -774,6 +776,7 @@
 
     if (tab === "library") renderLibraryPage();
     if (tab === "home") renderHomeQuickAccess();
+    if (tab === "settings") refreshAndroidBatteryUI();
     if (tab === "local") {
       refreshPcLibrary().then(() => renderLocalPage());
     }
@@ -4031,8 +4034,15 @@
       if (!initialBuildId) {
         initialBuildId = data.buildId;
         if (settingsVersionLabel) {
-          const desktopTag = window.MOSA_DESKTOP?.isDesktop ? " · Desktop App" : "";
-          settingsVersionLabel.textContent = `v${data.version || "1.0.3"}${desktopTag} (Terbaru)`;
+          const apkVer = window.MosaAndroid?.getAppVersion?.() || "";
+          const envTag = window.MOSA_DESKTOP?.isDesktop
+            ? " · Desktop App"
+            : window.MosaAndroid
+              ? ` · Android APK${apkVer ? ` v${apkVer}` : " (Lama)"}`
+              : /Android/i.test(navigator.userAgent || "")
+                ? " · Android Browser/PWA"
+                : "";
+          settingsVersionLabel.textContent = `v${data.version || "1.0.11"}${envTag} (Terbaru)`;
         }
         if (manual) showToast("Mosa Music sudah di versi terbaru!");
         return;
@@ -4323,27 +4333,70 @@
   }
 
   function refreshAndroidBatteryUI() {
+    if (!androidBgCard) return;
+    const isAndroidUA = /Android/i.test(navigator.userAgent || "");
     const bridge = window.MosaAndroid;
-    if (!bridge || !androidBgCard) return;
+    if (!bridge && !isAndroidUA) {
+      androidBgCard.hidden = true;
+      return;
+    }
+
     androidBgCard.hidden = false;
+
+    if (!bridge) {
+      if (androidBgBadge) {
+        androidBgBadge.classList.remove("is-installed");
+        androidBgBadge.textContent = "Browser / APK Lama";
+      }
+      if (androidBgDesc) {
+        androidBgDesc.innerHTML =
+          "Kamu sedang membuka Mosa Music lewat <strong>Browser/PWA</strong> atau <strong>APK lama</strong> (tanpa mesin background ExoPlayer), sehingga Android otomatis mematikan lagu saat keluar app atau layar mati.";
+      }
+      if (androidBatteryRow) androidBatteryRow.hidden = true;
+      if (androidApkUpgradeRow) androidApkUpgradeRow.hidden = false;
+      return;
+    }
+
     const hasNative = engine.hasNativeAndroidEngine();
+    const apkVer = typeof bridge.getAppVersion === "function" ? bridge.getAppVersion() : "1.0.6";
+    if (!hasNative) {
+      if (androidBgBadge) {
+        androidBgBadge.classList.remove("is-installed");
+        androidBgBadge.textContent = `APK Lama (v${apkVer})`;
+      }
+      if (androidBgDesc) {
+        androidBgDesc.innerHTML =
+          "APK Android kamu masih versi lama (belum memakai mesin native ExoPlayer). <strong>Uninstall APK lama dulu</strong> lalu install <strong>APK v1.0.10</strong> di bawah.";
+      }
+      if (androidBatteryRow) androidBatteryRow.hidden = true;
+      if (androidApkUpgradeRow) androidApkUpgradeRow.hidden = false;
+      return;
+    }
+
     let engineInfo = null;
     try {
       if (typeof bridge.getEngineStatus === "function") {
         engineInfo = JSON.parse(bridge.getEngineStatus() || "{}");
       }
     } catch {}
+
+    if (androidBatteryRow) androidBatteryRow.hidden = false;
+    if (androidApkUpgradeRow) androidApkUpgradeRow.hidden = true;
+
     if (androidBgBadge) {
-      if (!hasNative) {
-        androidBgBadge.textContent = "APK Lama — Perlu Update v1.0.9";
-      } else if (engineInfo?.nativeMode && engineInfo?.isPlaying) {
-        androidBgBadge.textContent = `Native ExoPlayer (${engineInfo.client || "visionOS"}) · Active`;
+      androidBgBadge.classList.add("is-installed");
+      if (engineInfo?.nativeMode && (engineInfo?.isPlaying || engineInfo?.isBuffering)) {
+        androidBgBadge.textContent = `APK v${apkVer} · ExoPlayer Aktif`;
       } else {
-        androidBgBadge.textContent = "Native ExoPlayer (visionOS) · Ready";
+        androidBgBadge.textContent = `APK v${apkVer} · ExoPlayer Siap`;
       }
     }
-    if (androidBgDesc && engineInfo?.lastError) {
-      androidBgDesc.textContent = `Status terakhir: ${engineInfo.lastError}. Jika musik masih berhenti di latar belakang, aktifkan izin bebas hemat baterai di bawah.`;
+    if (androidBgDesc) {
+      if (engineInfo?.lastError) {
+        androidBgDesc.textContent = `APK v${apkVer} · Info mesin: ${engineInfo.lastError}`;
+      } else {
+        androidBgDesc.textContent = `APK v${apkVer} aktif dengan mesin Native ExoPlayer (${engineInfo?.client || "visionOS"}). Musik tetap berjalan otomatis saat buka WhatsApp, keluar app, atau kunci layar.`;
+      }
     }
     try {
       const exempt = typeof bridge.isIgnoringBatteryOptimizations === "function"
@@ -4352,7 +4405,7 @@
       if (androidBatteryStatus) {
         androidBatteryStatus.textContent = exempt
           ? "Sudah diizinkan — latar belakang tidak dibatasi baterai."
-          : "Ketuk Izinkan agar HP tidak mematikan musik saat layar mati / buka app lain.";
+          : "Opsional: ketuk Izinkan bila HP kamu masih memutus musik saat layar mati.";
       }
       if (androidBatteryBtn) {
         androidBatteryBtn.textContent = exempt ? "Aktif ✓" : "Izinkan";

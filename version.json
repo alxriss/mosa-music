@@ -1,6 +1,6 @@
 {
-  "version": "1.0.10",
-  "buildId": "20261216-0130",
-  "notes": "Zero-setting Android background playback (FOREGROUND_SERVICE_IMMEDIATE + MediaButtonReceiver + CPU & Wi-Fi WakeLock) + resync instan saat buka ulang app",
-  "updatedAt": "2026-12-16T01:30:00+07:00"
+  "version": "1.0.11",
+  "buildId": "20261216-0140",
+  "notes": "Tampilkan kartu status Android Background Playback di paling atas menu Mosa (Settings) untuk semua perangkat Android + deteksi APK lama/PWA",
+  "updatedAt": "2026-12-16T01:40:00+07:00"
 }
